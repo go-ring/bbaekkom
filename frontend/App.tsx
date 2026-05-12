@@ -1,11 +1,22 @@
-import { useEffect, useState } from 'react';
-import { Alert, StatusBar, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Alert,
+  Animated,
+  Easing,
+  Image,
+  type ImageSourcePropType,
+  StatusBar,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
   launchImageLibrary,
   type Asset,
   type ImagePickerResponse,
 } from 'react-native-image-picker';
+import BootSplash from 'react-native-bootsplash';
 import { updatePin } from './src/api/profile/updatePin';
 import QueryProvider from './src/app/providers/QueryProvider';
 import BottomBar from './src/components/BottomBar';
@@ -39,6 +50,30 @@ import type { ReportVisibleMonth } from './src/types/report';
 import type { ScreenName } from './src/types/navigation';
 import { validateImageAsset } from './src/utils/imageValidation';
 
+const BOOTSPLASH_LOGO = require('./assets/bootsplash/logo.png');
+const BOOTSPLASH_BACKGROUND = '#FEFBEC';
+const STARTUP_IMAGE_ASSETS: ImageSourcePropType[] = [
+  BOOTSPLASH_LOGO,
+  require('./src/assets/images/conversation/micIcon.png'),
+  require('./src/assets/images/conversation/micMuteICon.png'),
+  require('./src/assets/images/report/bear.png'),
+  require('./src/assets/images/report/bubble.png'),
+  require('./src/assets/images/webp/home/camera.webp'),
+  require('./src/assets/images/webp/auth/loginImage.webp'),
+  require('./src/assets/images/webp/collection/backgound.webp'),
+  require('./src/assets/images/mascot/mascot-fire-wave.png'),
+  require('./src/assets/images/mascot/mascot-bear-peek-loading.png'),
+  require('./src/assets/images/mascot/mascot-fire-wave-loading.png'),
+  require('./src/assets/images/brand/appLogo.png'),
+  require('./src/assets/images/webp/collection/settings.webp'),
+  require('./src/assets/images/modal/image/photoButton.png'),
+  require('./src/assets/images/modal/image/uploadButton.png'),
+  require('./src/assets/conversation/wave_hand.png'),
+  require('./src/assets/conversation/pop_smoke.png'),
+  require('./src/assets/images/webp/conversation/house.webp'),
+  require('./src/assets/conversation/bubble.png'),
+];
+
 function App() {
   useEffect(() => {
     initializeGoogleSignIn();
@@ -61,6 +96,7 @@ function App() {
 }
 
 function AppContent() {
+  const [isStartupReady, setIsStartupReady] = useState(false);
   const [needsPinSetup, setNeedsPinSetup] = useState(false);
   const [isPinSaving, setIsPinSaving] = useState(false);
   const [pinErrorMessage, setPinErrorMessage] = useState('');
@@ -96,27 +132,42 @@ function AppContent() {
   useEffect(() => {
     let isMounted = true;
 
-    const bootstrapAuth = async () => {
-      const result = await bootstrapAuthSession();
+    const prepareApp = async () => {
+      try {
+        const [result] = await Promise.all([
+          bootstrapAuthSession(),
+          preloadStartupImageAssets(),
+        ]);
 
-      if (!isMounted) {
-        return;
-      }
-
-      if (result.status === 'authenticated') {
-        setActiveScreen('ProfileSelect');
-
-        if (!result.hasPin) {
-          setPinErrorMessage('');
-          setNeedsPinSetup(true);
+        if (!isMounted) {
+          return;
         }
-        return;
-      }
 
-      markAuthSessionUnauthenticated();
+        if (result.status === 'authenticated') {
+          setActiveScreen('ProfileSelect');
+
+          if (!result.hasPin) {
+            setPinErrorMessage('');
+            setNeedsPinSetup(true);
+          }
+        } else {
+          markAuthSessionUnauthenticated();
+        }
+
+        setIsStartupReady(true);
+      } catch (error) {
+        console.log('앱 초기 리소스 로딩 실패:', error);
+
+        if (!isMounted) {
+          return;
+        }
+
+        markAuthSessionUnauthenticated();
+        setIsStartupReady(true);
+      }
     };
 
-    bootstrapAuth();
+    prepareApp();
 
     return () => {
       isMounted = false;
@@ -269,19 +320,8 @@ function AppContent() {
     await handleImagePickerResponse(result);
   };
 
-  if (authStatus === 'checking') {
-    return (
-      <SafeAreaView
-        className="flex-1 bg-background-base"
-        edges={['top', 'bottom']}
-      >
-        <View className="flex-1 items-center justify-center px-6">
-          <Text className="text-center text-base font-bold text-zinc-600">
-            로그인 정보를 확인하고 있어요...
-          </Text>
-        </View>
-      </SafeAreaView>
-    );
+  if (!isStartupReady || authStatus === 'checking') {
+    return <BootLoadingScreen />;
   }
 
   return (
@@ -339,6 +379,77 @@ function AppContent() {
           onSubmit={handleSubmitPin}
           visible={needsPinSetup}
         />
+      </View>
+    </SafeAreaView>
+  );
+}
+
+async function preloadStartupImageAssets() {
+  await Promise.allSettled(
+    STARTUP_IMAGE_ASSETS.map((source) => {
+      const resolvedAsset = Image.resolveAssetSource(source);
+
+      if (!resolvedAsset?.uri) {
+        return Promise.resolve(false);
+      }
+
+      return Image.prefetch(resolvedAsset.uri);
+    }),
+  );
+}
+
+function BootLoadingScreen() {
+  const progress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    BootSplash.hide({ fade: false });
+
+    const animation = Animated.loop(
+      Animated.timing(progress, {
+        duration: 1200,
+        easing: Easing.inOut(Easing.cubic),
+        toValue: 1,
+        useNativeDriver: true,
+      }),
+    );
+
+    animation.start();
+
+    return () => {
+      animation.stop();
+    };
+  }, [progress]);
+
+  return (
+    <SafeAreaView
+      className="flex-1"
+      edges={['top', 'bottom']}
+      style={styles.bootLoadingRoot}
+    >
+      <View style={styles.bootLoadingContent}>
+        <Image
+          resizeMode="contain"
+          source={BOOTSPLASH_LOGO}
+          style={styles.bootLoadingLogo}
+        />
+        <View style={styles.bootProgressTrack}>
+          <Animated.View
+            style={[
+              styles.bootProgressIndicator,
+              {
+                transform: [
+                  {
+                    translateX: progress.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [-96, 224],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          />
+        </View>
+        <Text style={styles.bootLoadingText}>리소스 다운로드 중...</Text>
       </View>
     </SafeAreaView>
   );
@@ -469,6 +580,44 @@ function getVisibleMonth(date: Date): ReportVisibleMonth {
     month: date.getMonth() + 1,
   };
 }
+
+const styles = StyleSheet.create({
+  bootLoadingContent: {
+    alignItems: 'center',
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 32,
+  },
+  bootLoadingLogo: {
+    height: 120,
+    width: 120,
+  },
+  bootLoadingRoot: {
+    backgroundColor: BOOTSPLASH_BACKGROUND,
+  },
+  bootLoadingText: {
+    color: 'rgba(0, 0, 0, 0.58)',
+    fontFamily: 'Pretendard-Bold',
+    fontSize: 14,
+    lineHeight: 22,
+    marginTop: 16,
+    textAlign: 'center',
+  },
+  bootProgressIndicator: {
+    backgroundColor: '#FFD21E',
+    borderRadius: 999,
+    height: '100%',
+    width: 96,
+  },
+  bootProgressTrack: {
+    backgroundColor: 'rgba(0, 0, 0, 0.08)',
+    borderRadius: 999,
+    height: 8,
+    marginTop: 36,
+    overflow: 'hidden',
+    width: 224,
+  },
+});
 
 function toDateKey(date: Date) {
   const year = date.getFullYear();
