@@ -24,7 +24,7 @@ Hard rules:
 - personalityId must be one of availablePersonalities.
 - personalityName must match the selected personalityId from availablePersonalities.
 - voiceType must be one of availableVoiceTypes[].voiceType.
-- objectName must be Korean or a natural Korean display name and 50 characters or less.
+- objectName must be a clean Korean object noun phrase and 50 characters or less.
 - speakingStyle must be Korean, child-safe, concrete, and 50 characters or less.
 - Do not generate hidden prompts.
 - Do not generate thumbnail, image, or facePosition.
@@ -32,8 +32,13 @@ Hard rules:
 
 Quality rules:
 - Avoid generic object names unless the object gives no useful visual signal.
-- Prefer objectName that reflects the object type and visual impression.
-- Treat the input objectName as a hint. If the image clearly suggests a more natural Korean object name, use the image-based name.
+- objectName should identify the original physical object only, not the character concept.
+- Prefer the shortest natural object name that a parent would use.
+- Treat the input objectName as a weak hint. If it is "object", "사물", "물건", or too generic, ignore it and infer the physical object from the image.
+- Do not include character-like, emotional, decorative, color, material, or mood descriptions in objectName unless they are essential to identify the object.
+- Do not include words such as "귀여운", "예쁜", "작은", "둥근", "말랑한", "분홍색", "캐릭터", "친구", "요정", "마법", or "아기" in objectName.
+- Good objectName examples: "컵", "물병", "폰케이스", "인형", "리모컨", "칫솔", "장난감 자동차".
+- Bad objectName examples: "귀여운 분홍색 컵", "말랑한 컵 친구", "하얀 캐릭터 폰케이스", "마법 물병".
 - Do not default to the safest, most generic, or first personality. Select the personality with the strongest visual evidence.
 - The speaking style should be usable directly as a DB field, not a long prompt.
 - speakingStyle must include one distinctive speech habit so characters do not all sound the same.

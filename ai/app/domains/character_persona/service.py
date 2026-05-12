@@ -41,6 +41,42 @@ MAX_GMS_RESPONSE_BYTES = 2 * 1024 * 1024
 GMS_REQUEST_TIMEOUT_SECONDS = 90.0
 CHARACTER_PERSONA_MODEL = "gemini-2.5-pro"
 JSON_CODE_BLOCK_PATTERN = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
+GENERIC_OBJECT_NAMES = {"object", "객체", "사물", "물건"}
+OBJECT_NAME_NOISE_WORDS = {
+    "귀여운",
+    "예쁜",
+    "작은",
+    "큰",
+    "둥근",
+    "말랑한",
+    "부드러운",
+    "포근한",
+    "사랑스러운",
+    "깜찍한",
+    "멋진",
+    "하얀",
+    "흰",
+    "검은",
+    "까만",
+    "빨간",
+    "파란",
+    "노란",
+    "초록",
+    "분홍",
+    "분홍색",
+    "핑크",
+    "핑크색",
+    "보라",
+    "보라색",
+    "갈색",
+    "회색",
+    "캐릭터",
+    "친구",
+    "요정",
+    "마법",
+    "아기",
+}
+OBJECT_NAME_SUFFIX_NOISE_WORDS = ("친구", "캐릭터", "요정")
 
 
 @dataclass(frozen=True)
@@ -493,7 +529,10 @@ def _parse_character_persona(
         raise LLMException(message="Character persona response is missing character object.")
 
     personality = _resolve_personality(character.get("personality"), request)
-    object_name = _read_required_text(character, "objectName", max_length=50)
+    object_name = _normalize_object_name(
+        _read_required_text(character, "objectName", max_length=50),
+        fallback=request.object_name,
+    )
     speaking_style = _read_required_text(character, "speakingStyle", max_length=50)
     voice_type = _read_required_text(character, "voiceType", max_length=100)
 
@@ -579,3 +618,29 @@ def _read_required_text(source: dict[str, Any], field_name: str, max_length: int
         )
 
     return text
+
+
+def _normalize_object_name(object_name: str, fallback: str | None) -> str:
+    normalized = object_name.strip().strip("\"'`“”‘’")
+    normalized = re.sub(r"[\[\]{}()（）]", " ", normalized)
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+
+    tokens = [
+        token
+        for token in normalized.split(" ")
+        if token and token not in OBJECT_NAME_NOISE_WORDS
+    ]
+    normalized = " ".join(tokens).strip()
+
+    for suffix in OBJECT_NAME_SUFFIX_NOISE_WORDS:
+        normalized = re.sub(rf"\s*{re.escape(suffix)}$", "", normalized).strip()
+
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    if normalized and normalized.lower() not in GENERIC_OBJECT_NAMES:
+        return normalized[:50]
+
+    fallback_name = (fallback or "").strip()
+    if fallback_name and fallback_name.lower() not in GENERIC_OBJECT_NAMES:
+        return fallback_name[:50]
+
+    return object_name.strip()[:50]
