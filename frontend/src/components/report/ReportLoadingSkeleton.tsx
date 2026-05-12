@@ -1,4 +1,10 @@
-import { View } from 'react-native';
+import { useMemo } from 'react';
+import { useWindowDimensions, View } from 'react-native';
+import type { StyleProp, ViewStyle } from 'react-native';
+
+const WEEKLY_REPORT_PAGE_HEIGHT_RATIO = 1.96;
+const WEEKLY_REPORT_HORIZONTAL_MARGIN = 48;
+const WEEKLY_REPORT_PAGINATION_SPACE = 36;
 
 function SkeletonBlock({ className }: { className: string }) {
   return <View className={`bg-background-base ${className}`} />;
@@ -135,29 +141,87 @@ export function ReportDetailLoadingSkeleton() {
   );
 }
 
-export function WeeklyReportLoadingSkeleton() {
-  return (
-    <View className="gap-5">
-      <SkeletonBar className="mx-auto h-6 w-48 rounded-full" />
+export function WeeklyReportLoadingSkeleton({
+  availableHeight = 0,
+}: {
+  availableHeight?: number;
+}) {
+  const { width } = useWindowDimensions();
+  const maxReportHeight =
+    availableHeight > WEEKLY_REPORT_PAGINATION_SPACE
+      ? availableHeight - WEEKLY_REPORT_PAGINATION_SPACE
+      : Number.POSITIVE_INFINITY;
+  const maxReportWidthByHeight = Math.floor(
+    maxReportHeight / WEEKLY_REPORT_PAGE_HEIGHT_RATIO,
+  );
+  const reportCardWidth = Math.max(
+    Math.min(
+      width - WEEKLY_REPORT_HORIZONTAL_MARGIN,
+      maxReportWidthByHeight,
+    ),
+    1,
+  );
+  const pageHeight = Math.round(
+    reportCardWidth * WEEKLY_REPORT_PAGE_HEIGHT_RATIO,
+  );
+  const sectionHeight =
+    availableHeight > 0
+      ? availableHeight
+      : pageHeight + WEEKLY_REPORT_PAGINATION_SPACE;
+  const cardStyle = useMemo<StyleProp<ViewStyle>>(
+    () => ({
+      height: pageHeight,
+      width: reportCardWidth,
+    }),
+    [pageHeight, reportCardWidth],
+  );
+  const sectionStyle = useMemo<StyleProp<ViewStyle>>(
+    () => ({ height: sectionHeight }),
+    [sectionHeight],
+  );
 
-      <View className="rounded-3xl bg-white px-5 py-5 shadow-sm">
-        <View className="flex-row flex-wrap">
-          {[0, 1, 2, 3].map((item) => (
-            <View key={item} className="w-1/2 items-center py-5">
-              <SkeletonBar className="h-4 w-20 rounded-full" />
-              <SkeletonBar className="mt-3 h-6 w-24 rounded-full" />
+  return (
+    <View
+      className="w-full items-center justify-center"
+      style={sectionStyle}
+    >
+      <View
+        className="overflow-hidden rounded-3xl bg-white px-6 pb-7 pt-7 shadow-sm"
+        style={cardStyle}
+      >
+        <View className="items-center">
+          <SkeletonBlock className="h-72 w-full rounded-3xl" />
+          <SkeletonBlock className="-mt-6 h-12 w-12 rounded-full border-4 border-white" />
+        </View>
+
+        <View className="mt-8">
+          <SkeletonBar className="h-6 w-48 rounded-full" />
+          <SkeletonBar className="mt-4 h-10 w-36 rounded-xl" />
+          <SkeletonBar className="mt-2 h-10 w-44 rounded-xl" />
+          <SkeletonBlock className="mt-3 h-3 w-44 rounded-full" />
+        </View>
+
+        <View className="mt-7 flex-row gap-3">
+          {[0, 1].map((item) => (
+            <View
+              key={item}
+              className="h-28 flex-1 rounded-3xl bg-white px-4 py-4 shadow-sm"
+            >
+              <SkeletonBlock className="h-10 w-10 rounded-full" />
+              <SkeletonBar className="mt-4 h-7 w-24 rounded-full" />
             </View>
           ))}
         </View>
-      </View>
 
-      {[0, 1, 2].map((item) => (
-        <View key={item} className="rounded-3xl bg-white px-5 py-5 shadow-sm">
-          <SkeletonBar className="h-6 w-36 rounded-full" />
-          <SkeletonBar className="mt-3 h-4 w-48 rounded-full" />
-          <SkeletonBlock className="mt-5 h-32 rounded-3xl" />
+        <View className="absolute bottom-8 left-0 right-0 items-center">
+          <View className="flex-row items-center gap-2">
+            <SkeletonBlock className="h-2 w-6 rounded-full" />
+            {[0, 1, 2, 3].map((item) => (
+              <SkeletonBar key={item} className="h-2 w-2 rounded-full" />
+            ))}
+          </View>
         </View>
-      ))}
+      </View>
     </View>
   );
 }

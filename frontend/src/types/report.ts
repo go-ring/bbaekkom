@@ -15,7 +15,7 @@ export type ReportCalendar = {
   days: ReportCalendarDay[];
 };
 
-export type DailyReportItem = {
+type DailyReportItem = {
   chatSessionId: string;
   characterId: number;
   characterName: string;
@@ -25,7 +25,7 @@ export type DailyReportItem = {
   conversationSummary: string;
 };
 
-export type DailyWeeklyReportSummary = {
+type DailyWeeklyReportSummary = {
   reportId: number;
   periodStartDate: string;
   periodEndDate: string;
@@ -51,11 +51,11 @@ export type ReportKeyword = {
 export type ParentingGuideStep = {
   step: number;
   title: string;
-  timing: string;
-  description: string;
+  action?: string;
+  details: string[];
 };
 
-export type ParentingGuideContent = {
+type ParentingGuideContent = {
   observation: string;
   guides: ParentingGuideStep[];
 };
@@ -65,7 +65,7 @@ export type ParentingGuide = {
   content: string | ParentingGuideContent;
 };
 
-export type EmotionScore = {
+type EmotionScore = {
   emotionName: EmotionCode | string;
   score: number;
 };
@@ -97,6 +97,7 @@ export type WeeklyReportDetail = {
   };
   developmentStatus: {
     mluScore: number;
+    mluPeerAvgScore: number | null;
     sentenceCompletenessPct: number;
     contextUnderstandingScore: number;
     developmentSummary: string;
@@ -279,6 +280,7 @@ export type WeeklyReportDetailScreenProps = {
 };
 
 export type WeeklyReportSectionProps = {
+  availableHeight?: number;
   report: WeeklyReportDetail;
 };
 

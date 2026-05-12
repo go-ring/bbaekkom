@@ -1,4 +1,4 @@
-export const EMOTION_NAME_BY_CODE = {
+const EMOTION_NAME_BY_CODE = {
   HAPPINESS: '행복함',
   PRIDE: '자랑스러움',
   EXCITEMENT: '신남',

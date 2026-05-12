@@ -32,13 +32,13 @@ function ReportListSection({
     <View className="mt-5 rounded-3xl bg-white px-5 py-5 shadow-sm">
       <View className="h-10 flex-row items-center justify-between">
         <View className="flex-1 justify-center pr-4">
-          <Text className="font-bold text-base text-black/50">
+          <Text className="font-nanumBold text-base text-black/50">
             {dateParts.month}월 {dateParts.day}일
           </Text>
         </View>
         {hasReports ? (
           <View className="rounded-full bg-background-base px-3.5 py-2">
-            <Text className="font-extrabold text-sm text-black/50">
+            <Text className="font-nanumExtraBold text-sm text-black/50">
               {reportCount}개
             </Text>
           </View>
@@ -86,10 +86,10 @@ function ReportListState({
   return (
     <View className="min-h-56 items-center justify-center rounded-3xl bg-white px-4 pb-4 pt-2">
       <CupCharacter size={92} />
-      <Text className="mt-4 text-center font-extrabold text-2xl text-black">
+      <Text className="mt-4 text-center font-nanumExtraBold text-2xl text-black">
         {title}
       </Text>
-      <Text className="mt-2 text-center font-bold text-base leading-6 text-black/50">
+      <Text className="mt-2 text-center font-nanumBold text-base leading-6 text-black/50">
         {description}
       </Text>
     </View>
@@ -115,7 +115,7 @@ function WeeklyReportCard({
           }`}
         >
           <View className="mb-3 border-b border-black/5 pb-2">
-            <Text className="font-extrabold text-base text-black/60">
+            <Text className="font-nanumExtraBold text-base text-black/60">
               {formatRange(report.periodStartDate, report.periodEndDate)}
             </Text>
           </View>
@@ -126,17 +126,19 @@ function WeeklyReportCard({
             </View>
             <View className="ml-3 flex-1">
               <View className="flex-row items-center">
-                <Text className="font-extrabold text-lg text-black">
+                <Text className="font-nanumExtraBold text-lg text-black">
                   {profileName}의 일주일 성장노트
                 </Text>
                 <SproutIcon />
               </View>
-              <Text className="mt-1 font-bold text-sm text-black/60">
+              <Text className="mt-1 font-nanumBold text-sm text-black/60">
                 대화 {formatChatSessions(report.totalChatSessions)} · 총{' '}
                 {formatReportDurationSeconds(report.totalChatDurationSeconds)}
               </Text>
             </View>
-            <Text className="font-extrabold text-2xl text-black/30">›</Text>
+            <Text className="font-nanumExtraBold text-2xl text-black/30">
+              ›
+            </Text>
           </View>
         </View>
       )}
@@ -190,14 +192,16 @@ function ChatReportCard({ item, onPress }: ChatReportCardProps) {
               </View>
             </View>
             <View className="ml-3 flex-1">
-              <Text className="font-extrabold text-lg text-black">
+              <Text className="font-nanumExtraBold text-lg text-black">
                 {item.characterName}와 대화했어요
               </Text>
-              <Text className="mt-1 font-bold text-sm text-black/50">
+              <Text className="mt-1 font-nanumBold text-sm text-black/50">
                 {formatReportDurationBetween(item.startedAt, item.endedAt)}
               </Text>
             </View>
-            <Text className="font-extrabold text-2xl text-black/30">›</Text>
+            <Text className="font-nanumExtraBold text-2xl text-black/30">
+              ›
+            </Text>
           </View>
         </View>
       )}

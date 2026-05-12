@@ -4,7 +4,7 @@ type DurationFormatOptions = {
   minimumMinutes?: number;
 };
 
-export function formatReportDurationMinutes(
+function formatReportDurationMinutes(
   value: DurationValue,
   options: DurationFormatOptions = {},
 ) {

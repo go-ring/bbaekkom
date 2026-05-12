@@ -19,8 +19,8 @@ import type {
   ChatReportDetailScreenProps,
 } from '../../types/report';
 
-const BEAR_ICON = require('../../assets/images/report/bear.png');
-const BUBBLE_ICON = require('../../assets/images/report/bubble.png');
+const BEAR_ICON = require('../../assets/images/report/bear.webp');
+const BUBBLE_ICON = require('../../assets/images/report/bubble.webp');
 
 const AnimatedScrollView = Animated.createAnimatedComponent(ScrollView);
 
@@ -116,10 +116,10 @@ function ChatReportDetailScreen({
                     <CupCharacter size={176} />
                   )}
                 </View>
-                <Text className="mt-4 font-extrabold text-2xl text-black">
+                <Text className="mt-4 font-nanumExtraBold text-2xl text-black">
                   {report.character.characterName || '이름 없음'}
                 </Text>
-                <Text className="mt-1 text-base font-medium text-black/80">
+                <Text className="mt-1 font-nanum text-base text-black/80">
                   대화 시간{' '}
                   {formatReportDurationSeconds(
                     report.chatSession.actualDurationSeconds,
@@ -140,13 +140,13 @@ function ChatReportDetailScreen({
                     source={BEAR_ICON}
                   />
                 </View>
-                <Text className="ml-3 font-extrabold text-2xl text-black">
+                <Text className="ml-3 font-nanumExtraBold text-2xl text-black">
                   오늘의 이야기
                 </Text>
               </View>
 
               <View className="mt-5 min-h-[160px] rounded-2xl border border-black/10 bg-white px-4 py-5">
-                <Text className="font-regular text-lg leading-8 text-black/70">
+                <Text className="font-nanum text-lg leading-8 text-black/70">
                   {report.summary.conversationSummary ||
                     '대화 요약 정보가 아직 없어요.'}
                 </Text>
@@ -165,11 +165,13 @@ function ChatReportDetailScreen({
                       source={BUBBLE_ICON}
                     />
                   </View>
-                  <Text className="ml-3 font-extrabold text-2xl text-black">
+                  <Text className="ml-3 font-nanumExtraBold text-2xl text-black">
                     대화 다시보기
                   </Text>
                 </View>
-                <Text className="font-extrabold text-2xl text-black/30">›</Text>
+                <Text className="font-nanumExtraBold text-2xl text-black/30">
+                  ›
+                </Text>
               </Pressable>
 
               <View className="mt-5 pb-8" />

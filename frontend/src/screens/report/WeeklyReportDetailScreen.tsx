@@ -1,4 +1,6 @@
-import { ScrollView, View } from 'react-native';
+import { useState } from 'react';
+import { View } from 'react-native';
+import type { LayoutChangeEvent } from 'react-native';
 import DetailHeader from '../../components/common/DetailHeader';
 import { WeeklyReportLoadingSkeleton } from '../../components/report/ReportLoadingSkeleton';
 import ReportStateCard from '../../components/report/ReportStateCard';
@@ -15,6 +17,7 @@ function WeeklyReportDetailScreen({
   reportId,
   onBack,
 }: WeeklyReportDetailScreenProps) {
+  const [contentHeight, setContentHeight] = useState(0);
   const selectedProfileQuery = useSelectedProfile();
   const profileId = selectedProfileQuery.selectedProfileId;
   const weeklyQuery = useWeeklyReport({
@@ -22,18 +25,27 @@ function WeeklyReportDetailScreen({
     reportId,
   });
   const report = normalizeWeeklyReport(weeklyQuery.data);
+  const childName =
+    report?.name || selectedProfileQuery.selectedProfile?.name || '우리 아이';
+
+  const handleContentLayout = (event: LayoutChangeEvent) => {
+    const nextHeight = Math.round(event.nativeEvent.layout.height);
+
+    setContentHeight((prevHeight) =>
+      prevHeight === nextHeight ? prevHeight : nextHeight,
+    );
+  };
 
   return (
     <View className="flex-1 bg-background-base">
-      <DetailHeader title="주간 리포트" onBack={onBack} />
-      <ScrollView
-        className="flex-1"
-        contentContainerClassName="flex-grow"
-        showsVerticalScrollIndicator={false}
+      <DetailHeader title={`${childName}의 성장노트`} onBack={onBack} />
+      <View
+        className="flex-1 items-center justify-center"
+        onLayout={handleContentLayout}
       >
-        <View className="px-6 pb-8 pt-6">
+        <View className="w-full">
           {selectedProfileQuery.isLoading ? (
-            <WeeklyReportLoadingSkeleton />
+            <WeeklyReportLoadingSkeleton availableHeight={contentHeight} />
           ) : selectedProfileQuery.isError ? (
             <ReportStateCard
               title="프로필을 불러오지 못했어요"
@@ -53,7 +65,7 @@ function WeeklyReportDetailScreen({
               tone="error"
             />
           ) : weeklyQuery.isLoading ? (
-            <WeeklyReportLoadingSkeleton />
+            <WeeklyReportLoadingSkeleton availableHeight={contentHeight} />
           ) : weeklyQuery.isError ? (
             <ReportStateCard
               title="주간 리포트를 불러오지 못했어요"
@@ -61,7 +73,10 @@ function WeeklyReportDetailScreen({
               tone="error"
             />
           ) : report ? (
-            <WeeklyReportSection report={report} />
+            <WeeklyReportSection
+              availableHeight={contentHeight}
+              report={report}
+            />
           ) : (
             <ReportStateCard
               title="주간 리포트가 없어요"
@@ -69,7 +84,7 @@ function WeeklyReportDetailScreen({
             />
           )}
         </View>
-      </ScrollView>
+      </View>
     </View>
   );
 }
@@ -122,6 +137,7 @@ function normalizeWeeklyReport(
     developmentStatus: {
       ...report.developmentStatus,
       mluScore: report.developmentStatus?.mluScore ?? 0,
+      mluPeerAvgScore: report.developmentStatus?.mluPeerAvgScore ?? null,
       sentenceCompletenessPct:
         report.developmentStatus?.sentenceCompletenessPct ?? 0,
       contextUnderstandingScore:
