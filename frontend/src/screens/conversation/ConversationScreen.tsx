@@ -84,6 +84,7 @@ const ENDING_CHARACTER_MESSAGES = [
   '나랑 놀아줘서 고마워!',
   '오늘도 즐거웠어!',
 ];
+const CONVERSATION_ERROR_GUIDE_MESSAGE = '다시 한번 말해줄래?';
 
 type ConversationScreenProps = {
   navigate: (screen: ScreenName) => void;
@@ -122,6 +123,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
   const [bubblePopReactionKey, setBubblePopReactionKey] = useState(0);
   const [isBubblePopReacting, setIsBubblePopReacting] = useState(false);
   const [isAtEngagedPosition, setIsAtEngagedPosition] = useState(false);
+  const [errorReactionKey, setErrorReactionKey] = useState(0);
   const lastSentUtteranceCountRef = useRef(0);
   const isAwaitingAiResponseRef = useRef(false);
   const isEndingConversationRef = useRef(false);
@@ -157,7 +159,6 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
   } = recorder;
   const verifyPinMutation = useVerifyPin();
   const messages = useConversationStore((state) => state.messages);
-  const errorMessage = useConversationStore((state) => state.errorMessage);
   const addConversationPair = useConversationStore(
     (state) => state.addConversationPair,
   );
@@ -205,7 +206,6 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
         .flatMap((page) => page.messages)
     : [];
   const historyMessages = mergeMessages(apiHistoryMessages, messages);
-  const visibleErrorMessage = errorMessage ?? recorderError;
   const areSessionControlsDisabled = !profileId || !chatSessionId;
   const isVoiceButtonDisabled =
     areSessionControlsDisabled || isSendingVoice || isEndingConversation;
@@ -253,6 +253,10 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
       return bubbleTarget.id;
     });
   }, [bubbleTarget]);
+  const showConversationErrorGuide = useCallback(() => {
+    setErrorMessage(CONVERSATION_ERROR_GUIDE_MESSAGE);
+    setErrorReactionKey((key) => key + 1);
+  }, [setErrorMessage]);
   const {
     characterMotionStyle,
     getCurrentCharacterSnapshot,
@@ -398,6 +402,12 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
   }, [characterFocusMode]);
 
   useEffect(() => {
+    if (recorderError) {
+      showConversationErrorGuide();
+    }
+  }, [recorderError, showConversationErrorGuide]);
+
+  useEffect(() => {
     isAwaitingAiResponseRef.current = isAwaitingAiResponse;
   }, [isAwaitingAiResponse]);
 
@@ -511,16 +521,12 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
         }
 
         setIsAwaitingAiResponse(true);
-      } catch (error) {
+      } catch {
         if (isEndingConversationRef.current) {
           return;
         }
 
-        setErrorMessage(
-          error instanceof Error
-            ? error.message
-            : '음성 메시지 전송에 실패했습니다.',
-        );
+        showConversationErrorGuide();
       } finally {
         if (tempWavPath) {
           await deleteTempWavFile(tempWavPath);
@@ -542,6 +548,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
     lastUtteranceDurationMs,
     profileId,
     setErrorMessage,
+    showConversationErrorGuide,
     stopMonitoring,
     utteranceCount,
   ]);
@@ -600,7 +607,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
           addConversationMessages(missedMessages);
         }
       } catch {
-        setErrorMessage('대화 내용을 다시 동기화하지 못했습니다.');
+        showConversationErrorGuide();
       }
     }
 
@@ -622,7 +629,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
 
         if (event.type === 'AI_MESSAGE_FAILED') {
           setConnectionStatus('error');
-          setErrorMessage(event.message);
+          showConversationErrorGuide();
           setIsAwaitingAiResponse(false);
           return;
         }
@@ -645,7 +652,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
         setIsAwaitingAiResponse(false);
         playConversationTts(completedEvent.system.tts)
           .catch(() => {
-            setErrorMessage('음성 재생에 실패했습니다.');
+            showConversationErrorGuide();
           })
           .finally(() => {
             discardPendingSpeech();
@@ -662,9 +669,9 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
       onEnd: () => {
         setConnectionStatus('disconnected');
       },
-      onError: (error) => {
+      onError: () => {
         setConnectionStatus('error');
-        setErrorMessage(error.message);
+        showConversationErrorGuide();
       },
       onReconnected: () => {
         setConnectionStatus('connected');
@@ -693,6 +700,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
     setConversationCharacter,
     setCurrentEmotion,
     setErrorMessage,
+    showConversationErrorGuide,
     startMonitoring,
   ]);
 
@@ -717,12 +725,8 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
 
       setIsVoiceMonitoringEnabled(true);
       await startMonitoring();
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : '마이크 상태를 변경하지 못했습니다.',
-      );
+    } catch {
+      showConversationErrorGuide();
     }
   }
 
@@ -922,14 +926,6 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
           </View>
         </View>
       ) : null}
-      {visibleErrorMessage ? (
-        <View className="mt-4 rounded-2xl bg-white px-5 py-4">
-          <Text className="font-extrabold text-base text-error">
-            {visibleErrorMessage}
-          </Text>
-        </View>
-      ) : null}
-
       {connectionStatus === 'reconnecting' ? (
         <View className="mt-4 rounded-2xl bg-white px-5 py-4">
           <Text className="font-extrabold text-base text-black/45">
@@ -989,6 +985,8 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
             greetingAnimationKey={greetingAnimationKey}
             happyJumpAnimationKey={happyJumpAnimationKey}
             laughAnimationKey={laughAnimationKey}
+            errorReactionKey={isEndingConversation ? 0 : errorReactionKey}
+            errorReactionMessage={CONVERSATION_ERROR_GUIDE_MESSAGE}
             isListening={!isEndingConversation && isAtEngagedPosition && isSpeechActive}
             isThinking={!isEndingConversation && isThinking}
           />

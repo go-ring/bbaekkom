@@ -16,6 +16,7 @@ import GreetingHandAnimation from './GreetingHandAnimation';
 import HappyJumpAnimation from './HappyJumpAnimation';
 import LaughRollAnimation from './LaughRollAnimation';
 import ListeningEarAnimation from './ListeningEarAnimation';
+import ConversationErrorReaction from './ConversationErrorReaction';
 import ThinkingAnimation from './ThinkingAnimation';
 
 // h-80 = 320px, 절반 = 아래쪽 피벗 지점
@@ -31,6 +32,8 @@ type AnimatedCharacterPreviewProps = {
   greetingAnimationKey?: number;
   happyJumpAnimationKey?: number;
   laughAnimationKey?: number;
+  errorReactionKey?: number;
+  errorReactionMessage?: string;
   isListening?: boolean;
   isThinking?: boolean;
 };
@@ -45,6 +48,8 @@ function AnimatedCharacterPreview({
   greetingAnimationKey = 0,
   happyJumpAnimationKey = 0,
   laughAnimationKey = 0,
+  errorReactionKey = 0,
+  errorReactionMessage = '',
   isListening = false,
   isThinking = false,
 }: AnimatedCharacterPreviewProps) {
@@ -86,37 +91,43 @@ function AnimatedCharacterPreview({
 
   if (frameless) {
     return (
-      <Animated.View className="items-center justify-center" style={characterPerspectiveStyle}>
-        <BubblePopReactionAnimation
-          direction={bubblePopReactionDirection}
-          onComplete={onBubblePopReactionComplete}
-          triggerKey={bubblePopReactionKey}
-        >
-          <HappyJumpAnimation triggerKey={happyJumpAnimationKey}>
-            <LaughRollAnimation triggerKey={laughAnimationKey}>
-              <Animated.View style={bodySwayStyle}>
-                <View className="h-80 w-80 items-center justify-center overflow-visible">
-                  <CompositedCharacterArtwork
-                    baseImageUrl={
-                      character?.baseImageUrl ??
-                      character?.baseImage?.imageUrl ??
-                      character?.characterImageUrl
-                    }
-                    emotion={emotion ?? character?.defaultEmotion}
-                    faceAssets={character?.faceAssets}
-                    facePosition={character?.facePosition}
-                    size={288}
-                    isThinking={isThinking}
-                  />
-                  <GreetingHandAnimation triggerKey={greetingAnimationKey} />
-                  <ListeningEarAnimation isListening={isListening} />
-                  <ThinkingAnimation isThinking={isThinking} />
-                </View>
-              </Animated.View>
-            </LaughRollAnimation>
-          </HappyJumpAnimation>
-        </BubblePopReactionAnimation>
-      </Animated.View>
+      <View className="h-80 w-80 items-center justify-center overflow-visible">
+        <Animated.View className="items-center justify-center" style={characterPerspectiveStyle}>
+          <BubblePopReactionAnimation
+            direction={bubblePopReactionDirection}
+            onComplete={onBubblePopReactionComplete}
+            triggerKey={bubblePopReactionKey}
+          >
+            <HappyJumpAnimation triggerKey={happyJumpAnimationKey}>
+              <LaughRollAnimation triggerKey={laughAnimationKey}>
+                <Animated.View style={bodySwayStyle}>
+                  <View className="h-80 w-80 items-center justify-center overflow-visible">
+                    <CompositedCharacterArtwork
+                      baseImageUrl={
+                        character?.baseImageUrl ??
+                        character?.baseImage?.imageUrl ??
+                        character?.characterImageUrl
+                      }
+                      emotion={emotion ?? character?.defaultEmotion}
+                      faceAssets={character?.faceAssets}
+                      facePosition={character?.facePosition}
+                      size={288}
+                      isThinking={isThinking}
+                    />
+                    <GreetingHandAnimation triggerKey={greetingAnimationKey} />
+                    <ListeningEarAnimation isListening={isListening} />
+                    <ThinkingAnimation isThinking={isThinking} />
+                  </View>
+                </Animated.View>
+              </LaughRollAnimation>
+            </HappyJumpAnimation>
+          </BubblePopReactionAnimation>
+        </Animated.View>
+        <ConversationErrorReaction
+          message={errorReactionMessage}
+          triggerKey={errorReactionKey}
+        />
+      </View>
     );
   }
 
