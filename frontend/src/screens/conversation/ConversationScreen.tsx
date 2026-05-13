@@ -546,14 +546,14 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
     setIsPinVerifyModalVisible(true);
   }
 
-  async function verifyUnlockPin() {
-    if (pin.length !== 4) {
+  async function verifyUnlockPin(pinToVerify: string) {
+    if (pinToVerify.length !== 4) {
       setPinErrorMessage('PIN 4자리를 입력해주세요.');
       return;
     }
 
     try {
-      await verifyPinMutation.mutateAsync({ pin });
+      await verifyPinMutation.mutateAsync({ pin: pinToVerify });
       setIsControlsLocked(false);
       closePinVerifyModal();
     } catch {

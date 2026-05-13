@@ -341,14 +341,14 @@ function CharacterCollectionScreen({
     setIsPinVerifyModalVisible(true);
   };
 
-  const verifyParentPin = async () => {
-    if (pin.length !== 4) {
+  const verifyParentPin = async (pinToVerify: string) => {
+    if (pinToVerify.length !== 4) {
       setPinErrorMessage('PIN 4자리를 입력해주세요.');
       return;
     }
 
     try {
-      await verifyPinMutation.mutateAsync({ pin });
+      await verifyPinMutation.mutateAsync({ pin: pinToVerify });
       closePinVerifyModal();
       setIsInventoryParentMode(true);
     } catch {

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { Modal, Pressable, Text, View } from 'react-native';
 import Animated, {
   Easing,
@@ -23,18 +23,34 @@ function PinVerifyModal({
   isVerifying: boolean;
   onChangePin: (pin: string) => void;
   onClose: () => void;
-  onSubmit: () => void;
+  onSubmit: (pin: string) => void | Promise<void>;
   pin: string;
   visible: boolean;
 }) {
-  const didAutoSubmitRef = useRef(false);
+  const submitTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onSubmitRef = useRef(onSubmit);
+  const scheduledPinRef = useRef<string | null>(null);
+  const submittedPinRef = useRef<string | null>(null);
   const translateY = useSharedValue(600);
   const opacity = useSharedValue(0);
   const hasError = Boolean(errorMessage);
 
+  const clearSubmitTimeout = useCallback(() => {
+    if (submitTimeoutRef.current) {
+      clearTimeout(submitTimeoutRef.current);
+      submitTimeoutRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    onSubmitRef.current = onSubmit;
+  }, [onSubmit]);
+
   useEffect(() => {
     if (visible) {
-      didAutoSubmitRef.current = false;
+      clearSubmitTimeout();
+      scheduledPinRef.current = null;
+      submittedPinRef.current = null;
       opacity.value = 0;
       translateY.value = 600;
 
@@ -49,34 +65,51 @@ function PinVerifyModal({
       return () => clearTimeout(timeoutId);
     }
 
+    clearSubmitTimeout();
     opacity.value = withTiming(0, { duration: 180 });
     translateY.value = withTiming(600, {
       duration: 200,
       easing: Easing.in(Easing.quad),
     });
-  }, [opacity, translateY, visible]);
+  }, [clearSubmitTimeout, opacity, translateY, visible]);
 
   useEffect(() => {
     if (pin.length > PIN_LENGTH) {
       onChangePin(pin.slice(0, PIN_LENGTH));
       return;
     }
+  }, [onChangePin, pin]);
 
-    if (pin.length !== PIN_LENGTH || didAutoSubmitRef.current || isVerifying) {
+  useEffect(() => {
+    if (!visible || pin.length < PIN_LENGTH) {
+      clearSubmitTimeout();
+      scheduledPinRef.current = null;
+      submittedPinRef.current = null;
       return;
     }
 
-    didAutoSubmitRef.current = true;
-    const timeoutId = setTimeout(onSubmit, 120);
+    if (
+      pin.length !== PIN_LENGTH ||
+      isVerifying ||
+      scheduledPinRef.current === pin ||
+      submittedPinRef.current === pin
+    ) {
+      return;
+    }
 
-    return () => clearTimeout(timeoutId);
-  }, [isVerifying, onChangePin, onSubmit, pin]);
+    clearSubmitTimeout();
+    scheduledPinRef.current = pin;
+    submitTimeoutRef.current = setTimeout(() => {
+      submitTimeoutRef.current = null;
+      scheduledPinRef.current = null;
+      submittedPinRef.current = pin;
+      void onSubmitRef.current(pin);
+    }, 120);
+  }, [clearSubmitTimeout, isVerifying, pin, visible]);
 
   useEffect(() => {
-    if (pin.length < PIN_LENGTH) {
-      didAutoSubmitRef.current = false;
-    }
-  }, [pin.length]);
+    return clearSubmitTimeout;
+  }, [clearSubmitTimeout]);
 
   const backdropStyle = useAnimatedStyle(() => ({
     opacity: opacity.value,
@@ -91,7 +124,8 @@ function PinVerifyModal({
       return;
     }
 
-    onChangePin(`${pin}${value}`);
+    const nextPin = `${pin}${value}`;
+    onChangePin(nextPin);
   };
 
   const handleBackspace = () => {
@@ -99,6 +133,7 @@ function PinVerifyModal({
       return;
     }
 
+    clearSubmitTimeout();
     onChangePin(pin.slice(0, -1));
   };
 
