@@ -279,6 +279,10 @@ function CharacterCollectionScreen({
     character: CharacterSummary,
     minutes?: number | null,
   ) => {
+    if (selectedCharacterId === character.characterId) {
+      return;
+    }
+
     if (!hasCharacterName(character)) {
       setCharacterNameErrorMessage('');
       setPendingNameSetupCharacter(character);

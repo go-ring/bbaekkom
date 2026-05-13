@@ -1,4 +1,11 @@
-import { Text, View } from 'react-native';
+import { useEffect, useRef } from 'react';
+import {
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 
 import type {
   CharacterDetail,
@@ -11,6 +18,11 @@ import CharacterLoadingState from './CharacterLoadingState';
 import CharacterStateCard from './CharacterStateCard';
 import CollectionViewToggle from './CollectionViewToggle';
 import EmptyCharacterState from './EmptyCharacterState';
+import { getCharacterMinutes } from '../../utils/collection/characterDisplay';
+
+const DETAIL_CARD_GAP = 12;
+const DETAIL_CARD_SIDE_PEEK = 28;
+const SCREEN_HORIZONTAL_PADDING = 40;
 
 function CharacterInventoryScreen({
   characters,
@@ -95,6 +107,75 @@ function CharacterInventoryScreen({
   timerMinutes: number;
 }) {
   const hasCharacters = characters.length > 0;
+  const detailCarouselRef = useRef<ScrollView>(null);
+  const detailCarouselOffsetRef = useRef(0);
+  const isSyncingDetailCarouselRef = useRef(false);
+  const isDetailCarouselInteractingRef = useRef(false);
+  const { width } = useWindowDimensions();
+  const detailCarouselWidth = Math.max(width - SCREEN_HORIZONTAL_PADDING, 1);
+  const detailCardWidth = Math.max(
+    detailCarouselWidth - DETAIL_CARD_SIDE_PEEK,
+    260,
+  );
+  const detailSnapInterval = detailCardWidth + DETAIL_CARD_GAP;
+  const detailCarouselSidePadding = Math.max(
+    0,
+    (detailCarouselWidth - detailCardWidth) / 2,
+  );
+  const selectedCharacterIndex = selectedCharacterId
+    ? characters.findIndex(
+        (character) => character.characterId === selectedCharacterId,
+      )
+    : 0;
+  const activeCharacterIndex =
+    selectedCharacterIndex >= 0 ? selectedCharacterIndex : 0;
+
+  function selectCharacterAt(index: number) {
+    const nextCharacter = characters[index];
+
+    if (!nextCharacter || nextCharacter.characterId === selectedCharacterId) {
+      return;
+    }
+
+    onCharacterPress(nextCharacter, getCharacterMinutes(nextCharacter));
+  }
+
+  useEffect(() => {
+    if (!hasCharacters || isDetailCarouselInteractingRef.current) {
+      return;
+    }
+
+    const nextOffset = activeCharacterIndex * detailSnapInterval;
+
+    if (Math.abs(detailCarouselOffsetRef.current - nextOffset) < 1) {
+      return;
+    }
+
+    isSyncingDetailCarouselRef.current = true;
+    detailCarouselRef.current?.scrollTo({
+      animated: true,
+      x: nextOffset,
+    });
+  }, [activeCharacterIndex, detailSnapInterval, hasCharacters]);
+
+  function handleDetailCarouselMomentumEnd(offsetX: number) {
+    if (isSyncingDetailCarouselRef.current) {
+      isSyncingDetailCarouselRef.current = false;
+      detailCarouselOffsetRef.current = offsetX;
+      return;
+    }
+
+    const nextIndex = Math.min(
+      characters.length - 1,
+      Math.max(0, Math.round(offsetX / detailSnapInterval)),
+    );
+    detailCarouselOffsetRef.current = nextIndex * detailSnapInterval;
+    isDetailCarouselInteractingRef.current = false;
+
+    if (nextIndex !== activeCharacterIndex) {
+      selectCharacterAt(nextIndex);
+    }
+  }
 
   return (
     <View className="flex-1 bg-background-base px-5 pb-2 pt-12">
@@ -139,36 +220,97 @@ function CharacterInventoryScreen({
           <CharacterLoadingState />
         ) : hasCharacters ? (
           <View className="flex-1 justify-between pt-8">
-            <CharacterInventoryDetailPanel
-              character={selectedCharacter ?? characters[0]}
-              editingPrompt={editingPrompt}
-              hiddenPromptLimit={hiddenPromptLimit}
-              hiddenPromptMaxLength={hiddenPromptMaxLength}
-              isParentMode={isParentMode}
-              isLoading={isDetailLoading}
-              isHiddenPromptActionPending={isHiddenPromptActionPending}
-              isHiddenPromptEditorVisible={isHiddenPromptEditorVisible}
-              isHiddenPromptSaving={isHiddenPromptSaving}
-              isStartingConversation={isStartingConversation}
-              onBackToCharacterPress={onBackToCharacterPress}
-              onCancelPromptEdit={onCancelPromptEdit}
-              onChangePromptDraft={onChangePromptDraft}
-              onDeleteCharacterPress={onDeleteCharacterPress}
-              onDeletePrompt={onDeletePrompt}
-              onEditPrompt={onEditPrompt}
-              onNewPromptPress={onNewPromptPress}
-              onParentModePress={onParentModePress}
-              onSavePrompt={onSavePrompt}
-              onStartConversationPress={onStartConversationPress}
-              onTimerPress={onTimerPress}
-              promptActionErrorMessage={promptActionErrorMessage}
-              promptDraft={promptDraft}
-              promptErrorMessage={promptErrorMessage}
-              prompts={prompts}
-              promptsError={promptsError}
-              promptsLoading={promptsLoading}
-              timerMinutes={timerMinutes}
-            />
+            <ScrollView
+              ref={detailCarouselRef}
+              horizontal
+              contentContainerStyle={[
+                styles.detailCarouselContent,
+                {
+                  gap: DETAIL_CARD_GAP,
+                  paddingHorizontal: detailCarouselSidePadding,
+                },
+              ]}
+              decelerationRate="fast"
+              disableIntervalMomentum
+              scrollEnabled={!isParentMode}
+              showsHorizontalScrollIndicator={false}
+              snapToInterval={detailSnapInterval}
+              snapToStart
+              scrollEventThrottle={80}
+              onScroll={(event) => {
+                detailCarouselOffsetRef.current =
+                  event.nativeEvent.contentOffset.x;
+              }}
+              onScrollBeginDrag={() => {
+                isDetailCarouselInteractingRef.current = true;
+                isSyncingDetailCarouselRef.current = false;
+              }}
+              onMomentumScrollBegin={() => {
+                isDetailCarouselInteractingRef.current = true;
+              }}
+              onMomentumScrollEnd={(event) =>
+                handleDetailCarouselMomentumEnd(
+                  event.nativeEvent.contentOffset.x,
+                )
+              }
+              onScrollEndDrag={(event) => {
+                if (!event.nativeEvent.velocity?.x) {
+                  handleDetailCarouselMomentumEnd(
+                    event.nativeEvent.contentOffset.x,
+                  );
+                }
+              }}
+            >
+              {characters.map((character, index) => {
+                const isActive = index === activeCharacterIndex;
+                const panelCharacter =
+                  isActive && selectedCharacter ? selectedCharacter : character;
+
+                return (
+                  <CharacterInventoryDetailPanel
+                    key={character.characterId}
+                    character={panelCharacter}
+                    editingPrompt={isActive ? editingPrompt : null}
+                    hiddenPromptLimit={hiddenPromptLimit}
+                    hiddenPromptMaxLength={hiddenPromptMaxLength}
+                    isParentMode={isActive && isParentMode}
+                    isLoading={isActive && isDetailLoading}
+                    isHiddenPromptActionPending={
+                      isActive && isHiddenPromptActionPending
+                    }
+                    isHiddenPromptEditorVisible={
+                      isActive && isHiddenPromptEditorVisible
+                    }
+                    isHiddenPromptSaving={isActive && isHiddenPromptSaving}
+                    isInteractive={isActive}
+                    isStartingConversation={
+                      isActive && isStartingConversation
+                    }
+                    onBackToCharacterPress={onBackToCharacterPress}
+                    onCancelPromptEdit={onCancelPromptEdit}
+                    onChangePromptDraft={onChangePromptDraft}
+                    onDeleteCharacterPress={onDeleteCharacterPress}
+                    onDeletePrompt={onDeletePrompt}
+                    onEditPrompt={onEditPrompt}
+                    onNewPromptPress={onNewPromptPress}
+                    onParentModePress={onParentModePress}
+                    onSavePrompt={onSavePrompt}
+                    onStartConversationPress={onStartConversationPress}
+                    onTimerPress={onTimerPress}
+                    panelWidth={detailCardWidth}
+                    promptActionErrorMessage={
+                      isActive ? promptActionErrorMessage : ''
+                    }
+                    promptDraft={isActive ? promptDraft : ''}
+                    promptErrorMessage={isActive ? promptErrorMessage : ''}
+                    prompts={isActive ? prompts : []}
+                    promptsError={isActive && promptsError}
+                    promptsLoading={isActive && promptsLoading}
+                    timerMinutes={timerMinutes}
+                  />
+                );
+              })}
+            </ScrollView>
 
             <CharacterInventoryRail
               characters={characters}
@@ -185,3 +327,9 @@ function CharacterInventoryScreen({
 }
 
 export default CharacterInventoryScreen;
+
+const styles = StyleSheet.create({
+  detailCarouselContent: {
+    paddingBottom: 4,
+  },
+});

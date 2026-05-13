@@ -40,6 +40,7 @@ function CharacterInventoryDetailPanel({
   isHiddenPromptEditorVisible,
   isHiddenPromptSaving,
   isStartingConversation,
+  isInteractive = true,
   onBackToCharacterPress,
   onCancelPromptEdit,
   onChangePromptDraft,
@@ -51,6 +52,7 @@ function CharacterInventoryDetailPanel({
   onSavePrompt,
   onStartConversationPress,
   onTimerPress,
+  panelWidth,
   promptActionErrorMessage,
   promptDraft,
   promptErrorMessage,
@@ -69,6 +71,7 @@ function CharacterInventoryDetailPanel({
   isHiddenPromptEditorVisible: boolean;
   isHiddenPromptSaving: boolean;
   isStartingConversation: boolean;
+  isInteractive?: boolean;
   onBackToCharacterPress: () => void;
   onCancelPromptEdit: () => void;
   onChangePromptDraft: (draft: string) => void;
@@ -80,6 +83,7 @@ function CharacterInventoryDetailPanel({
   onSavePrompt: () => void;
   onStartConversationPress: () => void;
   onTimerPress: () => void;
+  panelWidth?: number;
   promptActionErrorMessage: string;
   promptDraft: string;
   promptErrorMessage: string;
@@ -100,7 +104,11 @@ function CharacterInventoryDetailPanel({
   return (
     <View
       className="rounded-3xl bg-white px-5 py-3 shadow-sm"
-      style={{ height: detailPanelHeight }}
+      pointerEvents={isInteractive ? 'auto' : 'none'}
+      style={[
+        { height: detailPanelHeight },
+        panelWidth ? { width: panelWidth } : null,
+      ]}
     >
       <View className="flex-row items-center justify-between">
         {isParentMode ? (
