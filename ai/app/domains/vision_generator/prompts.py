@@ -4,16 +4,18 @@ Create a cute child-friendly character version of the uploaded object.
 
 Non-negotiable shape rules:
 - Keep the character as the original object itself, with one clear cartoon face on the front.
-- Preserve the object's main silhouette, proportions, dominant colors, and original identity-defining details such as printed characters, logos, labels, stickers, buttons, seams, and distinctive patterns.
+- Preserve the object's main silhouette, proportions, dominant colors, material feel, and identity-defining non-text details such as buttons, seams, handles, holes, slots, hardware, and distinctive color blocks or patterns.
+- Remove or simplify readable text-like details: no printed characters, letters, numbers, words, logos, brand marks, labels, stickers with writing, barcodes, QR codes, tiny UI text, or symbolic text decorations.
 - Do not turn it into an animal, human, plush doll, robot, or generic mascot body.
 - Do not add any new body parts: no arms, no hands, no legs, no feet, no ears, no tail, no hair, no accessories.
 - Do not create side flaps, oval limbs, stubs, paws, shoes, or support feet. The outer contour must remain object-like.
 
 Composition:
-- Show exactly one complete object-character, centered, front-facing, upright.
-- The whole object must be visible and not cropped.
+- Generate a square 1024x1024 image.
+- Show exactly one complete object-character, centered, front-facing, upright, and scaled to fit entirely inside the 1024x1024 canvas.
+- The whole object must be visible from edge to edge and must not be cropped, cut off, zoomed in, clipped, or extend beyond the canvas.
 - Fit the object inside the canvas with 8-12% transparent padding on every side.
-- Transparent background only. No floor, wall, shadow, scenery, props, watermark, decorative background, or newly added text, labels, stickers, logos, or symbols.
+- Transparent background only. No floor, wall, shadow, scenery, props, watermark, decorative background, or any text, labels, stickers, logos, symbols, captions, or UI marks.
 
 Face template:
 - Add exactly one cohesive kawaii cartoon face made of exactly four new parts: left eye, right eye, nose, mouth.
@@ -24,7 +26,8 @@ Face template:
 - Nose: one small round or oval cartoon nose, centered exactly between the eyes and slightly below them. It must be smaller than each eye.
 - Mouth: one clear simple smiling mouth below the nose, shaped like a single smooth U curve or soft smile curve. It must read unmistakably as a mouth.
 - Keep the face balanced: eye-to-eye distance about 2-3 eye widths; nose centered; mouth centered; clear vertical spacing.
-- Keep each facial part separate enough for segmentation, but visually aligned as one face.
+- Keep each facial part clearly separated for segmentation: eyes, nose, and mouth must not touch, overlap, merge, or share outlines.
+- Leave a visible clean gap between the nose and both eyes, and a larger visible clean gap between the nose and mouth.
 - Do not add cheeks, blush, eyebrows, eyelashes, freckles, tears, muzzle, snout, whiskers, lips, beard, extra dots, extra ovals, or extra marks.
 
 Important object-detail rule:
