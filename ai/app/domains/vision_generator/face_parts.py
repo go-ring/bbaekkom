@@ -18,7 +18,6 @@ SAM_MODEL_ID = "facebook/sam-vit-base"
 GROUNDING_DINO_MODEL_ID = "IDEA-Research/grounding-dino-base"
 GROUNDING_DINO_PROMPT = (
     "cartoon left eye. cartoon right eye. cartoon eye. "
-    "small round cartoon nose. oval cartoon nose. single nose between eyes. "
     "cartoon smiling mouth. mouth."
 )
 ROLE_Z_INDEX = {
@@ -127,7 +126,13 @@ def _extract_face_assets_with_grounded_sam(
         for name, box in boxes.items()
     }
     face_parts = {
-        name: _save_masked_part_crop(image, part_masks[name], box, output_dir / f"{name}.png")
+        name: _save_masked_part_crop(
+            image,
+            part_masks[name],
+            box,
+            output_dir / f"{name}.png",
+            replacement_color=_pick_nose_replacement_color(rgb, part_masks) if name == "nose" else None,
+        )
         for name, box in boxes.items()
     }
 
@@ -472,7 +477,7 @@ def _segment_grounded_boxes_with_sam(
     boxes: dict[str, BoundingBox],
 ) -> dict[str, np.ndarray]:
     model, processor, device = _load_sam()
-    names = list(FACE_PART_NAMES)
+    names = ["left_eye", "right_eye", "mouth"]
     input_boxes = [[_box_to_xyxy(boxes[name]) for name in names]]
     inputs = processor(image, input_boxes=input_boxes, return_tensors="pt").to(device)
 
@@ -597,7 +602,39 @@ def _segment_grounded_boxes_with_sam(
             )
             cleaned = _ellipse_mask_from_box(boxes[name], image.width, image.height)
         part_masks[name] = cleaned
+
+    part_masks["nose"] = _build_synthetic_nose_mask(part_masks, image.width, image.height)
     return part_masks
+
+
+def _build_synthetic_nose_mask(
+    part_masks: dict[str, np.ndarray],
+    image_width: int,
+    image_height: int,
+) -> np.ndarray:
+    left_eye = _bbox_from_mask(_as_binary_mask(part_masks["left_eye"]))
+    right_eye = _bbox_from_mask(_as_binary_mask(part_masks["right_eye"]))
+    nose_box = _infer_missing_face_part_box(
+        "nose",
+        left_eye,
+        right_eye,
+        image_width,
+        image_height,
+    )
+    return _ellipse_mask_from_box(nose_box, image_width, image_height)
+
+
+def _sample_face_reference_colors(
+    rgb: np.ndarray,
+    part_masks: dict[str, np.ndarray],
+) -> list[np.ndarray]:
+    colors: list[np.ndarray] = []
+    for name in ("left_eye", "right_eye", "mouth"):
+        pixels = rgb[_as_binary_mask(part_masks[name]) > 0]
+        if pixels.size == 0:
+            continue
+        colors.append(np.median(pixels.astype(np.int16), axis=0))
+    return colors
 
 
 def _ellipse_mask_from_box(
@@ -918,16 +955,30 @@ def _save_masked_part_crop(
     mask: np.ndarray,
     box: BoundingBox,
     output_path: Path,
+    replacement_color: np.ndarray | None = None,
 ) -> FacePartImage:
     # 원본 RGB crop에 SAM 마스크를 alpha 채널로 입혀 투명 배경 파츠 PNG를 저장합니다.
     crop = image.crop((box.x, box.y, box.x + box.width, box.y + box.height)).convert("RGBA")
     alpha = mask[box.y : box.y + box.height, box.x : box.x + box.width]
     crop_array = np.array(crop)
     crop_array[:, :, 3] = alpha
+    if replacement_color is not None:
+        crop_array[alpha > 0, :3] = np.asarray(replacement_color, dtype=np.uint8)
     crop_array[alpha == 0, :3] = 0
     crop = Image.fromarray(crop_array, mode="RGBA")
     crop.save(output_path)
     return _saved_image_from_path(output_path)
+
+
+def _pick_nose_replacement_color(
+    rgb: np.ndarray,
+    part_masks: dict[str, np.ndarray],
+) -> np.ndarray | None:
+    colors = _sample_face_reference_colors(rgb, part_masks)
+    if not colors:
+        return None
+    color = np.median(np.vstack(colors), axis=0)
+    return np.clip(color, 0, 255).astype(np.uint8)
 
 
 def _save_inpainted_image(
