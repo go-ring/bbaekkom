@@ -11,13 +11,17 @@ Non-negotiable shape rules:
 - Do not create side flaps, oval limbs, stubs, paws, shoes, or support feet. The outer contour must remain object-like.
 
 Composition:
-- Generate a square 1024x1024 image.
+- Generate a square image.
 - Use full-object framing, like a product cutout photographed from far enough away.
-- Show exactly one complete object-character, centered, and scaled to fit entirely inside the 1024x1024 canvas.
-- The whole object must be visible from edge to edge and must not be cropped, cut off, zoomed in, clipped, truncated, or extend beyond the canvas.
-- Fit the complete object inside the canvas with 14-20% transparent padding around its full outer contour.
-- For long, thin, or tall objects such as pens, pencils, markers, toothbrushes, sticks, bottles, tools, or utensils: show the entire length, including both tips/ends/caps, inside the canvas. Prefer a diagonal or slightly angled full-body pose over a vertical close-up. Do not crop either end.
-- If the object is too long to fit upright, rotate it diagonally and scale it down until the full silhouette and both ends fit comfortably inside the square canvas.
+- Treat the outer 12% of the canvas on every side as a forbidden transparent margin.
+- Show exactly one complete object-character, centered, and scaled to fit entirely inside the central safe area.
+- Every part of the object-character must stay inside the safe area, including all tips, ends, caps, handles, straps, corners, edges, raised parts, and protruding details.
+- No part of the object may enter the forbidden margin, touch the canvas edge, or extend beyond the canvas.
+- Prefer making the complete object smaller over cropping, zooming in, clipping, truncating, or cutting off any part.
+- Leave clear transparent empty space around the whole outer silhouette.
+- Keep the object upright in a straight vertical orientation whenever possible. Do not rotate the object diagonally or place it at a slanted angle.
+- For horizontally long, thin, or wide objects, stand the object upright vertically instead of laying it sideways. Scale it down until the full silhouette fits inside the safe area.
+- For long or tall objects such as pens, pencils, markers, toothbrushes, sticks, bottles, tools, or utensils: show the entire length, including both tips/ends/caps, inside the safe area in a straight vertical orientation. Do not crop either end.
 - Transparent background only. No floor, wall, shadow, scenery, props, watermark, decorative background, or any text, labels, stickers, logos, symbols, captions, or UI marks.
 
 Face template:

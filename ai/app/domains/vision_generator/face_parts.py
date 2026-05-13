@@ -27,6 +27,17 @@ ROLE_Z_INDEX = {
     "nose": 32,
     "mouth": 35,
 }
+EYE_MIN_WIDTH_RATIO = 0.028
+EYE_MIN_HEIGHT_RATIO = 0.028
+EYE_TARGET_DISTANCE_RATIO = 0.1
+EYE_MIN_DISTANCE_RATIO = 0.055
+EYE_MAX_VERTICAL_MISMATCH_RATIO = 0.08
+MOUTH_MAX_WIDTH_RATIO = 0.32
+MOUTH_MAX_HEIGHT_RATIO = 0.18
+MOUTH_MAX_EYE_DISTANCE_RATIO = 1.4
+MOUTH_MAX_EYE_HEIGHT_RATIO = 3.0
+MOUTH_MIN_BELOW_EYE_HEIGHT_RATIO = 0.2
+MOUTH_EYE_MAX_OVERLAP_RATIO = 0.05
 
 
 @dataclass(frozen=True)
@@ -305,7 +316,7 @@ def _select_grounded_eye_boxes(
 
     if pairs:
         left, right = max(pairs, key=lambda pair: pair[0].score + pair[1].score)
-        return left.box, right.box
+        return _repair_eye_boxes_if_unstable(left.box, right.box, image_width, image_height)
 
     combined = detections[0].box
     half_width = max(1, combined.width // 2)
@@ -323,8 +334,12 @@ def _select_grounded_eye_boxes(
         height=combined.height,
     )
     return (
-        _clamp_box(left_box, image_width, image_height),
-        _clamp_box(right_box, image_width, image_height),
+        *_repair_eye_boxes_if_unstable(
+            _clamp_box(left_box, image_width, image_height),
+            _clamp_box(right_box, image_width, image_height),
+            image_width,
+            image_height,
+        ),
     )
 
 
@@ -343,17 +358,33 @@ def _select_grounded_face_boxes(
     )
     left_eye_box, right_eye_box = _select_grounded_eye_boxes(eyes, image_width, image_height)
     mouth = _select_best_grounded_detection(detections, "mouth")
-    mouth_box = (
-        mouth.box
-        if mouth is not None
-        else _infer_missing_face_part_box("mouth", left_eye_box, right_eye_box, image_width, image_height)
+    inferred_mouth_box = _infer_missing_face_part_box(
+        "mouth",
+        left_eye_box,
+        right_eye_box,
+        image_width,
+        image_height,
     )
+    mouth_box = mouth.box if mouth is not None else inferred_mouth_box
 
     if mouth is None:
         logger.warning(
             "GroundingDINO missed mouth; using inferred mouth box. detections=%s",
             [asdict(detection) for detection in detections],
         )
+    elif not _is_plausible_mouth_box(
+        mouth_box,
+        left_eye_box,
+        right_eye_box,
+        image_width,
+        image_height,
+    ):
+        logger.warning(
+            "GroundingDINO mouth box looked unstable; using inferred mouth box. detected=%s inferred=%s",
+            asdict(mouth),
+            asdict(inferred_mouth_box),
+        )
+        mouth_box = inferred_mouth_box
 
     return {
         "left_eye": left_eye_box,
@@ -399,6 +430,137 @@ def _infer_missing_face_part_box(
         image_width,
         image_height,
     )
+
+
+def _repair_eye_boxes_if_unstable(
+    left_eye: BoundingBox,
+    right_eye: BoundingBox,
+    image_width: int,
+    image_height: int,
+) -> tuple[BoundingBox, BoundingBox]:
+    if _is_plausible_eye_pair(left_eye, right_eye, image_width, image_height):
+        return left_eye, right_eye
+
+    repaired = _infer_eye_pair_boxes(left_eye, right_eye, image_width, image_height)
+    logger.warning(
+        "Repaired unstable eye boxes with inferred geometry. left=%s right=%s repaired_left=%s repaired_right=%s",
+        asdict(left_eye),
+        asdict(right_eye),
+        asdict(repaired[0]),
+        asdict(repaired[1]),
+    )
+    return repaired
+
+
+def _is_plausible_eye_pair(
+    left_eye: BoundingBox,
+    right_eye: BoundingBox,
+    image_width: int,
+    image_height: int,
+) -> bool:
+    left_center_x = left_eye.x + left_eye.width / 2
+    right_center_x = right_eye.x + right_eye.width / 2
+    left_center_y = left_eye.y + left_eye.height / 2
+    right_center_y = right_eye.y + right_eye.height / 2
+    average_eye_width = max(1.0, (left_eye.width + right_eye.width) / 2)
+    average_eye_height = max(1.0, (left_eye.height + right_eye.height) / 2)
+    center_distance = abs(right_center_x - left_center_x)
+    vertical_mismatch = abs(right_center_y - left_center_y)
+
+    if left_eye.width < image_width * EYE_MIN_WIDTH_RATIO:
+        return False
+    if right_eye.width < image_width * EYE_MIN_WIDTH_RATIO:
+        return False
+    if left_eye.height < image_height * EYE_MIN_HEIGHT_RATIO:
+        return False
+    if right_eye.height < image_height * EYE_MIN_HEIGHT_RATIO:
+        return False
+    if center_distance < max(image_width * EYE_MIN_DISTANCE_RATIO, average_eye_width * 2.2):
+        return False
+    if vertical_mismatch > max(image_height * EYE_MAX_VERTICAL_MISMATCH_RATIO, average_eye_height * 1.4):
+        return False
+    if _box_overlap_ratio(left_eye, right_eye) > 0:
+        return False
+
+    return True
+
+
+def _infer_eye_pair_boxes(
+    left_eye: BoundingBox,
+    right_eye: BoundingBox,
+    image_width: int,
+    image_height: int,
+) -> tuple[BoundingBox, BoundingBox]:
+    left_center_x = left_eye.x + left_eye.width / 2
+    right_center_x = right_eye.x + right_eye.width / 2
+    center_x = (left_center_x + right_center_x) / 2
+    center_y = (
+        left_eye.y + left_eye.height / 2 + right_eye.y + right_eye.height / 2
+    ) / 2
+    eye_width = max(
+        image_width * EYE_MIN_WIDTH_RATIO,
+        (left_eye.width + right_eye.width) / 2,
+    )
+    eye_height = max(
+        image_height * EYE_MIN_HEIGHT_RATIO,
+        (left_eye.height + right_eye.height) / 2,
+    )
+    eye_distance = max(image_width * EYE_TARGET_DISTANCE_RATIO, eye_width * 2.6)
+
+    repaired_left = BoundingBox(
+        x=int(round(center_x - eye_distance / 2 - eye_width / 2)),
+        y=int(round(center_y - eye_height / 2)),
+        width=max(1, int(round(eye_width))),
+        height=max(1, int(round(eye_height))),
+    )
+    repaired_right = BoundingBox(
+        x=int(round(center_x + eye_distance / 2 - eye_width / 2)),
+        y=int(round(center_y - eye_height / 2)),
+        width=max(1, int(round(eye_width))),
+        height=max(1, int(round(eye_height))),
+    )
+    return (
+        _clamp_box(repaired_left, image_width, image_height),
+        _clamp_box(repaired_right, image_width, image_height),
+    )
+
+
+def _is_plausible_mouth_box(
+    mouth: BoundingBox,
+    left_eye: BoundingBox,
+    right_eye: BoundingBox,
+    image_width: int,
+    image_height: int,
+) -> bool:
+    left_center_x = left_eye.x + left_eye.width / 2
+    right_center_x = right_eye.x + right_eye.width / 2
+    eye_distance = max(1.0, abs(right_center_x - left_center_x))
+    average_eye_height = max(1.0, (left_eye.height + right_eye.height) / 2)
+    eye_center_y = (
+        left_eye.y + left_eye.height / 2 + right_eye.y + right_eye.height / 2
+    ) / 2
+    mouth_center_y = mouth.y + mouth.height / 2
+
+    max_width = max(
+        image_width * MOUTH_MAX_WIDTH_RATIO,
+        eye_distance * MOUTH_MAX_EYE_DISTANCE_RATIO,
+    )
+    max_height = max(
+        image_height * MOUTH_MAX_HEIGHT_RATIO,
+        average_eye_height * MOUTH_MAX_EYE_HEIGHT_RATIO,
+    )
+    min_center_y = eye_center_y + average_eye_height * MOUTH_MIN_BELOW_EYE_HEIGHT_RATIO
+
+    if mouth.width > max_width or mouth.height > max_height:
+        return False
+    if mouth_center_y <= min_center_y:
+        return False
+    if _box_overlap_ratio(mouth, left_eye) > MOUTH_EYE_MAX_OVERLAP_RATIO:
+        return False
+    if _box_overlap_ratio(mouth, right_eye) > MOUTH_EYE_MAX_OVERLAP_RATIO:
+        return False
+
+    return True
 
 
 def _box_overlap_ratio(first: BoundingBox, second: BoundingBox) -> float:
@@ -508,7 +670,75 @@ def _segment_grounded_boxes_with_sam(
     # produce a nose asset so the downstream face schema and animation manifest
     # remain stable; its geometry comes from the detected eye positions.
     part_masks["nose"] = _build_synthetic_nose_mask(part_masks, image.width, image.height)
+    part_masks = _repair_unstable_face_part_masks(part_masks, image.width, image.height)
     return part_masks
+
+
+def _repair_unstable_face_part_masks(
+    part_masks: dict[str, np.ndarray],
+    image_width: int,
+    image_height: int,
+) -> dict[str, np.ndarray]:
+    left_eye = _bbox_from_mask(_as_binary_mask(part_masks["left_eye"]))
+    right_eye = _bbox_from_mask(_as_binary_mask(part_masks["right_eye"]))
+    repaired_masks = dict(part_masks)
+
+    if not _is_plausible_eye_pair(left_eye, right_eye, image_width, image_height):
+        repaired_left, repaired_right = _infer_eye_pair_boxes(
+            left_eye,
+            right_eye,
+            image_width,
+            image_height,
+        )
+        repaired_masks["left_eye"] = _ellipse_mask_from_box(
+            repaired_left,
+            image_width,
+            image_height,
+        )
+        repaired_masks["right_eye"] = _ellipse_mask_from_box(
+            repaired_right,
+            image_width,
+            image_height,
+        )
+        repaired_masks["nose"] = _build_synthetic_nose_mask(
+            repaired_masks,
+            image_width,
+            image_height,
+        )
+        logger.warning(
+            "Repaired unstable eye masks with inferred geometry. left=%s right=%s repaired_left=%s repaired_right=%s",
+            asdict(left_eye),
+            asdict(right_eye),
+            asdict(repaired_left),
+            asdict(repaired_right),
+        )
+
+    left_eye = _bbox_from_mask(_as_binary_mask(repaired_masks["left_eye"]))
+    right_eye = _bbox_from_mask(_as_binary_mask(repaired_masks["right_eye"]))
+    mouth = _bbox_from_mask(_as_binary_mask(repaired_masks["mouth"]))
+
+    if _is_plausible_mouth_box(mouth, left_eye, right_eye, image_width, image_height):
+        return repaired_masks
+
+    inferred_mouth_box = _infer_missing_face_part_box(
+        "mouth",
+        left_eye,
+        right_eye,
+        image_width,
+        image_height,
+    )
+    repaired_masks["mouth"] = _ellipse_mask_from_box(
+        inferred_mouth_box,
+        image_width,
+        image_height,
+    )
+    repaired_masks["nose"] = _build_synthetic_nose_mask(repaired_masks, image_width, image_height)
+    logger.warning(
+        "Repaired unstable mouth mask with inferred geometry. detected=%s inferred=%s",
+        asdict(mouth),
+        asdict(inferred_mouth_box),
+    )
+    return repaired_masks
 
 
 def _build_synthetic_nose_mask(
