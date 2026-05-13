@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -16,6 +23,7 @@ import type {
 } from '../../types/character';
 import {
   formatDateLabel,
+  getCharacterDetailDisplayName,
   getCharacterDisplayImageUrl,
   getCharacterDisplayName,
   hasCharacterName,
@@ -26,7 +34,7 @@ import CharacterArtwork from './CharacterArtwork';
 import InlineHiddenPromptSection from './InlineHiddenPromptSection';
 
 const DETAIL_PANEL_HEIGHT_RATIO = 0.58;
-const DETAIL_PANEL_MIN_HEIGHT = 408;
+const DETAIL_PANEL_MIN_HEIGHT = 360;
 const DETAIL_PANEL_MAX_HEIGHT = 486;
 
 function CharacterInventoryDetailPanel({
@@ -52,6 +60,7 @@ function CharacterInventoryDetailPanel({
   onSavePrompt,
   onStartConversationPress,
   onTimerPress,
+  maxPanelHeight,
   panelWidth,
   promptActionErrorMessage,
   promptDraft,
@@ -83,6 +92,7 @@ function CharacterInventoryDetailPanel({
   onSavePrompt: () => void;
   onStartConversationPress: () => void;
   onTimerPress: () => void;
+  maxPanelHeight?: number;
   panelWidth?: number;
   promptActionErrorMessage: string;
   promptDraft: string;
@@ -95,11 +105,14 @@ function CharacterInventoryDetailPanel({
   const detail = isCharacterDetail(character) ? character : undefined;
   const canStartConversation = hasCharacterName(character) && !isLoading;
   const { height } = useWindowDimensions();
-  const detailPanelHeight = clamp(
+  const preferredPanelHeight = clamp(
     height * DETAIL_PANEL_HEIGHT_RATIO,
     DETAIL_PANEL_MIN_HEIGHT,
     DETAIL_PANEL_MAX_HEIGHT,
   );
+  const detailPanelHeight = maxPanelHeight
+    ? Math.min(preferredPanelHeight, maxPanelHeight)
+    : preferredPanelHeight;
 
   return (
     <View
@@ -160,39 +173,50 @@ function CharacterInventoryDetailPanel({
         )}
       </View>
 
-      {isParentMode ? (
-        <ParentModePanel
-          editingPrompt={editingPrompt}
-          hiddenPromptLimit={hiddenPromptLimit}
-          hiddenPromptMaxLength={hiddenPromptMaxLength}
-          isHiddenPromptActionPending={isHiddenPromptActionPending}
-          isHiddenPromptEditorVisible={isHiddenPromptEditorVisible}
-          isHiddenPromptSaving={isHiddenPromptSaving}
-          onCancelPromptEdit={onCancelPromptEdit}
-          onChangePromptDraft={onChangePromptDraft}
-          onDeletePrompt={onDeletePrompt}
-          onEditPrompt={onEditPrompt}
-          onNewPromptPress={onNewPromptPress}
-          onSavePrompt={onSavePrompt}
-          promptActionErrorMessage={promptActionErrorMessage}
-          promptDraft={promptDraft}
-          promptErrorMessage={promptErrorMessage}
-          prompts={prompts}
-          promptsError={promptsError}
-          promptsLoading={promptsLoading}
-        />
-      ) : (
-        <CharacterModePanel
-          canStartConversation={canStartConversation}
-          character={character}
-          detail={detail}
-          isLoading={isLoading}
-          isStartingConversation={isStartingConversation}
-          onStartConversationPress={onStartConversationPress}
-          onTimerPress={onTimerPress}
-          timerMinutes={timerMinutes}
-        />
-      )}
+      <ScrollView
+        alwaysBounceVertical={false}
+        automaticallyAdjustKeyboardInsets
+        bounces={false}
+        contentContainerStyle={styles.detailContent}
+        keyboardShouldPersistTaps="handled"
+        nestedScrollEnabled
+        showsVerticalScrollIndicator={false}
+        style={styles.detailScroll}
+      >
+        {isParentMode ? (
+          <ParentModePanel
+            editingPrompt={editingPrompt}
+            hiddenPromptLimit={hiddenPromptLimit}
+            hiddenPromptMaxLength={hiddenPromptMaxLength}
+            isHiddenPromptActionPending={isHiddenPromptActionPending}
+            isHiddenPromptEditorVisible={isHiddenPromptEditorVisible}
+            isHiddenPromptSaving={isHiddenPromptSaving}
+            onCancelPromptEdit={onCancelPromptEdit}
+            onChangePromptDraft={onChangePromptDraft}
+            onDeletePrompt={onDeletePrompt}
+            onEditPrompt={onEditPrompt}
+            onNewPromptPress={onNewPromptPress}
+            onSavePrompt={onSavePrompt}
+            promptActionErrorMessage={promptActionErrorMessage}
+            promptDraft={promptDraft}
+            promptErrorMessage={promptErrorMessage}
+            prompts={prompts}
+            promptsError={promptsError}
+            promptsLoading={promptsLoading}
+          />
+        ) : (
+          <CharacterModePanel
+            canStartConversation={canStartConversation}
+            character={character}
+            detail={detail}
+            isInteractive={isInteractive}
+            isStartingConversation={isStartingConversation}
+            onStartConversationPress={onStartConversationPress}
+            onTimerPress={onTimerPress}
+            timerMinutes={timerMinutes}
+          />
+        )}
+      </ScrollView>
     </View>
   );
 }
@@ -201,7 +225,7 @@ function CharacterModePanel({
   canStartConversation,
   character,
   detail,
-  isLoading,
+  isInteractive,
   isStartingConversation,
   onStartConversationPress,
   onTimerPress,
@@ -210,7 +234,7 @@ function CharacterModePanel({
   canStartConversation: boolean;
   character: CharacterDetail | CharacterSummary;
   detail?: CharacterDetail;
-  isLoading: boolean;
+  isInteractive: boolean;
   isStartingConversation: boolean;
   onStartConversationPress: () => void;
   onTimerPress: () => void;
@@ -242,6 +266,12 @@ function CharacterModePanel({
   }
 
   useEffect(() => {
+    if (!isInteractive) {
+      idleY.value = 0;
+      idleRotate.value = 0;
+      return;
+    }
+
     idleY.value = withRepeat(
       withSequence(
         withTiming(-4, { duration: 950, easing: Easing.inOut(Easing.quad) }),
@@ -260,7 +290,7 @@ function CharacterModePanel({
       -1,
       false,
     );
-  }, [idleRotate, idleY]);
+  }, [idleRotate, idleY, isInteractive]);
 
   useEffect(() => {
     return () => {
@@ -298,7 +328,7 @@ function CharacterModePanel({
         className="-mt-5 text-center font-cafe text-3xl text-black"
         numberOfLines={1}
       >
-        {isLoading ? '불러오는 중' : getCharacterDisplayName(character)}
+        {getCharacterDetailDisplayName(character)}
       </Text>
 
       <View className="relative items-center gap-2">
@@ -308,8 +338,13 @@ function CharacterModePanel({
               expandedInfo?.key === 'objectName' ? expandedInfo.text : undefined
             }
             label="태어난 물건"
-            value={detail?.objectName ?? '준비 중'}
-            onPress={() => showExpandedInfo('objectName', detail?.objectName)}
+            value={detail?.objectName ?? character.objectName ?? '준비 중'}
+            onPress={() =>
+              showExpandedInfo(
+                'objectName',
+                detail?.objectName ?? character.objectName,
+              )
+            }
           />
           <InfoPill
             label="처음 만난 날"
@@ -484,3 +519,13 @@ function clamp(value: number, min: number, max: number) {
 }
 
 export default CharacterInventoryDetailPanel;
+
+const styles = StyleSheet.create({
+  detailContent: {
+    flexGrow: 1,
+    paddingBottom: 4,
+  },
+  detailScroll: {
+    flex: 1,
+  },
+});

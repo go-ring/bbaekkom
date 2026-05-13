@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, Text, View } from 'react-native';
 import Animated, {
   Easing,
@@ -8,32 +8,59 @@ import Animated, {
 } from 'react-native-reanimated';
 
 const PIN_LENGTH = 4;
-const NUMBER_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'backspace'];
+const NUMBER_KEYS = [
+  '1',
+  '2',
+  '3',
+  '4',
+  '5',
+  '6',
+  '7',
+  '8',
+  '9',
+  '',
+  '0',
+  'backspace',
+];
 
 function PinVerifyModal({
   errorMessage,
   isVerifying,
+  onClearError,
   onChangePin,
   onClose,
   onSubmit,
-  pin,
+  pin: controlledPin,
   visible,
 }: {
   errorMessage: string;
   isVerifying: boolean;
-  onChangePin: (pin: string) => void;
+  onClearError?: () => void;
+  onChangePin?: (pin: string) => void;
   onClose: () => void;
   onSubmit: (pin: string) => void | Promise<void>;
-  pin: string;
+  pin?: string;
   visible: boolean;
 }) {
+  const [internalPin, setInternalPin] = useState('');
+  const pin = controlledPin ?? internalPin;
   const submitTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onChangePinRef = useRef(onChangePin);
   const onSubmitRef = useRef(onSubmit);
   const scheduledPinRef = useRef<string | null>(null);
   const submittedPinRef = useRef<string | null>(null);
   const translateY = useSharedValue(600);
   const opacity = useSharedValue(0);
   const hasError = Boolean(errorMessage);
+
+  const updatePin = useCallback((resolvedPin: string) => {
+    if (onChangePinRef.current) {
+      onChangePinRef.current(resolvedPin);
+      return;
+    }
+
+    setInternalPin(resolvedPin);
+  }, []);
 
   const clearSubmitTimeout = useCallback(() => {
     if (submitTimeoutRef.current) {
@@ -43,11 +70,16 @@ function PinVerifyModal({
   }, []);
 
   useEffect(() => {
+    onChangePinRef.current = onChangePin;
+  }, [onChangePin]);
+
+  useEffect(() => {
     onSubmitRef.current = onSubmit;
   }, [onSubmit]);
 
   useEffect(() => {
     if (visible) {
+      updatePin('');
       clearSubmitTimeout();
       scheduledPinRef.current = null;
       submittedPinRef.current = null;
@@ -71,14 +103,13 @@ function PinVerifyModal({
       duration: 200,
       easing: Easing.in(Easing.quad),
     });
-  }, [clearSubmitTimeout, opacity, translateY, visible]);
+  }, [clearSubmitTimeout, opacity, translateY, updatePin, visible]);
 
   useEffect(() => {
-    if (pin.length > PIN_LENGTH) {
-      onChangePin(pin.slice(0, PIN_LENGTH));
-      return;
+    if (errorMessage) {
+      updatePin('');
     }
-  }, [onChangePin, pin]);
+  }, [errorMessage, updatePin]);
 
   useEffect(() => {
     if (!visible || pin.length < PIN_LENGTH) {
@@ -124,8 +155,11 @@ function PinVerifyModal({
       return;
     }
 
+    if (hasError) {
+      onClearError?.();
+    }
     const nextPin = `${pin}${value}`;
-    onChangePin(nextPin);
+    updatePin(nextPin);
   };
 
   const handleBackspace = () => {
@@ -133,8 +167,11 @@ function PinVerifyModal({
       return;
     }
 
+    if (hasError) {
+      onClearError?.();
+    }
     clearSubmitTimeout();
-    onChangePin(pin.slice(0, -1));
+    updatePin(pin.slice(0, -1));
   };
 
   return (
@@ -190,7 +227,9 @@ function PinVerifyModal({
               <View key={rowIndex} className="flex-row">
                 {row.map((keyValue) => {
                   if (!keyValue) {
-                    return <View key={`blank-${rowIndex}`} className="h-20 flex-1" />;
+                    return (
+                      <View key={`blank-${rowIndex}`} className="h-20 flex-1" />
+                    );
                   }
 
                   const isBackspace = keyValue === 'backspace';

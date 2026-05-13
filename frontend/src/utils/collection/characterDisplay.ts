@@ -16,7 +16,14 @@ export function findSelectedCharacter(
 export function isCharacterDetail(
   character?: CharacterDetail | CharacterSummary,
 ): character is CharacterDetail {
-  return Boolean(character && 'personalityId' in character);
+  return Boolean(
+    character &&
+    ('personalityId' in character ||
+      'personality' in character ||
+      'speakingStyle' in character ||
+      'createdAt' in character ||
+      'faceAssets' in character),
+  );
 }
 
 export function getCharacterDescription(
@@ -56,10 +63,25 @@ export function getCharacterDisplayImageUrl(
 export function getCharacterDisplayName(
   character: CharacterSummary | CharacterDetail,
 ) {
-  return getDisplayText(character.characterName, character.objectName ?? '친구');
+  return getDisplayText(
+    character.characterName,
+    character.objectName ?? '친구',
+  );
 }
 
-export function hasCharacterName(character: CharacterSummary | CharacterDetail) {
+export function getCharacterDetailDisplayName(
+  character: CharacterSummary | CharacterDetail,
+) {
+  if (!hasCharacterName(character)) {
+    return '이름을 지어주세요';
+  }
+
+  return getCharacterDisplayName(character);
+}
+
+export function hasCharacterName(
+  character: CharacterSummary | CharacterDetail,
+) {
   return Boolean(character.characterName?.trim());
 }
 

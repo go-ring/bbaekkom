@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -22,6 +22,7 @@ import { getCharacterMinutes } from '../../utils/collection/characterDisplay';
 
 const DETAIL_CARD_GAP = 12;
 const DETAIL_CARD_SIDE_PEEK = 28;
+const DETAIL_RAIL_RESERVED_HEIGHT = 140;
 const SCREEN_HORIZONTAL_PADDING = 40;
 
 function CharacterInventoryScreen({
@@ -85,7 +86,7 @@ function CharacterInventoryScreen({
   onCharacterPress: (
     character: CharacterSummary,
     minutes?: number | null,
-  ) => void;
+  ) => boolean;
   onDeletePrompt: (promptId: number) => void;
   onDeleteCharacterPress: () => void;
   onEditPrompt: (prompt: HiddenPrompt) => void;
@@ -111,6 +112,15 @@ function CharacterInventoryScreen({
   const detailCarouselOffsetRef = useRef(0);
   const isSyncingDetailCarouselRef = useRef(false);
   const isDetailCarouselInteractingRef = useRef(false);
+  const pendingRailSelectionRef = useRef<{
+    character: CharacterSummary;
+    minutes?: number | null;
+  } | null>(null);
+  const [highlightedCharacterId, setHighlightedCharacterId] = useState<
+    number | null
+  >(selectedCharacterId);
+  const highlightedCharacterIdRef = useRef<number | null>(selectedCharacterId);
+  const [inventoryContentHeight, setInventoryContentHeight] = useState(0);
   const { width } = useWindowDimensions();
   const detailCarouselWidth = Math.max(width - SCREEN_HORIZONTAL_PADDING, 1);
   const detailCardWidth = Math.max(
@@ -122,58 +132,176 @@ function CharacterInventoryScreen({
     0,
     (detailCarouselWidth - detailCardWidth) / 2,
   );
+  const detailPanelMaxHeight =
+    inventoryContentHeight > 0
+      ? Math.max(260, inventoryContentHeight - DETAIL_RAIL_RESERVED_HEIGHT)
+      : undefined;
   const selectedCharacterIndex = selectedCharacterId
     ? characters.findIndex(
         (character) => character.characterId === selectedCharacterId,
       )
     : 0;
+  const highlightedCharacterIndex = highlightedCharacterId
+    ? characters.findIndex(
+        (character) => character.characterId === highlightedCharacterId,
+      )
+    : -1;
   const activeCharacterIndex =
-    selectedCharacterIndex >= 0 ? selectedCharacterIndex : 0;
+    highlightedCharacterIndex >= 0
+      ? highlightedCharacterIndex
+      : selectedCharacterIndex >= 0
+        ? selectedCharacterIndex
+        : 0;
+
+  const scrollDetailCarouselToIndex = useCallback(
+    (index: number, animated = true) => {
+      detailCarouselRef.current?.scrollTo({
+        animated,
+        x: index * detailSnapInterval,
+      });
+    },
+    [detailSnapInterval],
+  );
 
   function selectCharacterAt(index: number) {
     const nextCharacter = characters[index];
 
     if (!nextCharacter || nextCharacter.characterId === selectedCharacterId) {
+      return true;
+    }
+
+    return onCharacterPress(nextCharacter, getCharacterMinutes(nextCharacter));
+  }
+
+  function selectPendingRailCharacter() {
+    const pendingSelection = pendingRailSelectionRef.current;
+
+    if (!pendingSelection) {
       return;
     }
 
-    onCharacterPress(nextCharacter, getCharacterMinutes(nextCharacter));
+    pendingRailSelectionRef.current = null;
+    onCharacterPress(pendingSelection.character, pendingSelection.minutes);
+  }
+
+  function handleRailCharacterPress(
+    character: CharacterSummary,
+    minutes?: number | null,
+  ) {
+    if (character.characterId === selectedCharacterId) {
+      onCharacterPress(character, minutes);
+      return;
+    }
+
+    const nextIndex = characters.findIndex(
+      (item) => item.characterId === character.characterId,
+    );
+
+    if (nextIndex < 0) {
+      return;
+    }
+
+    pendingRailSelectionRef.current = { character, minutes };
+    setHighlightedCharacterId(character.characterId);
+    isSyncingDetailCarouselRef.current = true;
+    scrollDetailCarouselToIndex(nextIndex);
+  }
+
+  function getDetailIndexFromOffset(offsetX: number) {
+    return Math.min(
+      characters.length - 1,
+      Math.max(0, Math.round(offsetX / detailSnapInterval)),
+    );
+  }
+
+  function updateHighlightedCharacter(offsetX: number) {
+    const nextCharacter = characters[getDetailIndexFromOffset(offsetX)];
+
+    if (!nextCharacter) {
+      return;
+    }
+
+    if (highlightedCharacterIdRef.current === nextCharacter.characterId) {
+      return;
+    }
+
+    highlightedCharacterIdRef.current = nextCharacter.characterId;
+    setHighlightedCharacterId(nextCharacter.characterId);
+  }
+
+  function syncDetailCarouselToSelectedCharacter() {
+    const targetCharacterId =
+      selectedCharacterId ?? characters[0]?.characterId ?? null;
+
+    pendingRailSelectionRef.current = null;
+    isSyncingDetailCarouselRef.current = true;
+    highlightedCharacterIdRef.current = targetCharacterId;
+    setHighlightedCharacterId(targetCharacterId);
+
+    if (selectedCharacterIndex < 0) {
+      return;
+    }
+
+    scrollDetailCarouselToIndex(selectedCharacterIndex);
   }
 
   useEffect(() => {
-    if (!hasCharacters || isDetailCarouselInteractingRef.current) {
+    if (selectedCharacterId) {
+      highlightedCharacterIdRef.current = selectedCharacterId;
+      setHighlightedCharacterId(selectedCharacterId);
       return;
     }
 
-    const nextOffset = activeCharacterIndex * detailSnapInterval;
+    const fallbackCharacterId = characters[0]?.characterId ?? null;
+    highlightedCharacterIdRef.current = fallbackCharacterId;
+    setHighlightedCharacterId(fallbackCharacterId);
+  }, [characters, selectedCharacterId]);
+
+  useEffect(() => {
+    if (
+      !hasCharacters ||
+      isDetailCarouselInteractingRef.current ||
+      pendingRailSelectionRef.current
+    ) {
+      return;
+    }
+
+    const nextIndex = selectedCharacterIndex >= 0 ? selectedCharacterIndex : 0;
+    const nextOffset = nextIndex * detailSnapInterval;
 
     if (Math.abs(detailCarouselOffsetRef.current - nextOffset) < 1) {
       return;
     }
 
     isSyncingDetailCarouselRef.current = true;
-    detailCarouselRef.current?.scrollTo({
-      animated: true,
-      x: nextOffset,
-    });
-  }, [activeCharacterIndex, detailSnapInterval, hasCharacters]);
+    scrollDetailCarouselToIndex(nextIndex);
+  }, [
+    detailSnapInterval,
+    hasCharacters,
+    scrollDetailCarouselToIndex,
+    selectedCharacterIndex,
+  ]);
 
   function handleDetailCarouselMomentumEnd(offsetX: number) {
     if (isSyncingDetailCarouselRef.current) {
       isSyncingDetailCarouselRef.current = false;
       detailCarouselOffsetRef.current = offsetX;
+      isDetailCarouselInteractingRef.current = false;
+      selectPendingRailCharacter();
       return;
     }
 
-    const nextIndex = Math.min(
-      characters.length - 1,
-      Math.max(0, Math.round(offsetX / detailSnapInterval)),
-    );
+    const nextIndex = getDetailIndexFromOffset(offsetX);
     detailCarouselOffsetRef.current = nextIndex * detailSnapInterval;
     isDetailCarouselInteractingRef.current = false;
+    updateHighlightedCharacter(detailCarouselOffsetRef.current);
 
-    if (nextIndex !== activeCharacterIndex) {
-      selectCharacterAt(nextIndex);
+    if (nextIndex !== selectedCharacterIndex) {
+      const isSelected = selectCharacterAt(nextIndex);
+
+      if (!isSelected) {
+        syncDetailCarouselToSelectedCharacter();
+      }
     }
   }
 
@@ -219,7 +347,18 @@ function CharacterInventoryScreen({
         ) : isCharactersLoading ? (
           <CharacterLoadingState />
         ) : hasCharacters ? (
-          <View className="flex-1 justify-between pt-8">
+          <View
+            className="flex-1 justify-between pt-8"
+            onLayout={(event) => {
+              const nextHeight = event.nativeEvent.layout.height;
+
+              setInventoryContentHeight((currentHeight) =>
+                Math.abs(currentHeight - nextHeight) < 1
+                  ? currentHeight
+                  : nextHeight,
+              );
+            }}
+          >
             <ScrollView
               ref={detailCarouselRef}
               horizontal
@@ -231,15 +370,22 @@ function CharacterInventoryScreen({
                 },
               ]}
               decelerationRate="fast"
+              directionalLockEnabled
               disableIntervalMomentum
               scrollEnabled={!isParentMode}
               showsHorizontalScrollIndicator={false}
               snapToInterval={detailSnapInterval}
               snapToStart
-              scrollEventThrottle={80}
+              scrollEventThrottle={16}
               onScroll={(event) => {
-                detailCarouselOffsetRef.current =
-                  event.nativeEvent.contentOffset.x;
+                const offsetX = event.nativeEvent.contentOffset.x;
+                detailCarouselOffsetRef.current = offsetX;
+
+                if (isSyncingDetailCarouselRef.current) {
+                  return;
+                }
+
+                updateHighlightedCharacter(offsetX);
               }}
               onScrollBeginDrag={() => {
                 isDetailCarouselInteractingRef.current = true;
@@ -254,7 +400,7 @@ function CharacterInventoryScreen({
                 )
               }
               onScrollEndDrag={(event) => {
-                if (!event.nativeEvent.velocity?.x) {
+                if (event.nativeEvent.velocity?.x === 0) {
                   handleDetailCarouselMomentumEnd(
                     event.nativeEvent.contentOffset.x,
                   );
@@ -263,8 +409,15 @@ function CharacterInventoryScreen({
             >
               {characters.map((character, index) => {
                 const isActive = index === activeCharacterIndex;
+                const isSelected =
+                  character.characterId === selectedCharacterId;
                 const panelCharacter =
-                  isActive && selectedCharacter ? selectedCharacter : character;
+                  isSelected && selectedCharacter
+                    ? selectedCharacter
+                    : character;
+                const panelTimerMinutes = isSelected
+                  ? timerMinutes
+                  : (getCharacterMinutes(character) ?? 15);
 
                 return (
                   <CharacterInventoryDetailPanel
@@ -273,8 +426,8 @@ function CharacterInventoryScreen({
                     editingPrompt={isActive ? editingPrompt : null}
                     hiddenPromptLimit={hiddenPromptLimit}
                     hiddenPromptMaxLength={hiddenPromptMaxLength}
-                    isParentMode={isActive && isParentMode}
-                    isLoading={isActive && isDetailLoading}
+                    isParentMode={isActive && isSelected && isParentMode}
+                    isLoading={isActive && isSelected && isDetailLoading}
                     isHiddenPromptActionPending={
                       isActive && isHiddenPromptActionPending
                     }
@@ -282,10 +435,8 @@ function CharacterInventoryScreen({
                       isActive && isHiddenPromptEditorVisible
                     }
                     isHiddenPromptSaving={isActive && isHiddenPromptSaving}
-                    isInteractive={isActive}
-                    isStartingConversation={
-                      isActive && isStartingConversation
-                    }
+                    isInteractive={isActive && (!isParentMode || isSelected)}
+                    isStartingConversation={isActive && isStartingConversation}
                     onBackToCharacterPress={onBackToCharacterPress}
                     onCancelPromptEdit={onCancelPromptEdit}
                     onChangePromptDraft={onChangePromptDraft}
@@ -297,6 +448,7 @@ function CharacterInventoryScreen({
                     onSavePrompt={onSavePrompt}
                     onStartConversationPress={onStartConversationPress}
                     onTimerPress={onTimerPress}
+                    maxPanelHeight={detailPanelMaxHeight}
                     panelWidth={detailCardWidth}
                     promptActionErrorMessage={
                       isActive ? promptActionErrorMessage : ''
@@ -306,7 +458,7 @@ function CharacterInventoryScreen({
                     prompts={isActive ? prompts : []}
                     promptsError={isActive && promptsError}
                     promptsLoading={isActive && promptsLoading}
-                    timerMinutes={timerMinutes}
+                    timerMinutes={panelTimerMinutes}
                   />
                 );
               })}
@@ -314,8 +466,9 @@ function CharacterInventoryScreen({
 
             <CharacterInventoryRail
               characters={characters}
-              onCharacterPress={onCharacterPress}
-              selectedCharacterId={selectedCharacterId}
+              highlightedCharacterId={highlightedCharacterId}
+              onCharacterPress={handleRailCharacterPress}
+              scrollTargetCharacterId={highlightedCharacterId}
             />
           </View>
         ) : (

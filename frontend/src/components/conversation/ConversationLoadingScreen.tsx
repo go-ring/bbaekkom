@@ -91,7 +91,11 @@ function ConversationLoadingScreen({
     typeof profileId === 'number' &&
     typeof requestedTimerMinutes === 'number' &&
     typeof onReady === 'function';
-  const displayCharacter = conversationCharacter ?? character;
+  const conversationCharacterMatchesRequest =
+    conversationCharacter?.characterId === character?.characterId;
+  const displayCharacter = conversationCharacterMatchesRequest
+    ? conversationCharacter
+    : character;
 
   useEffect(() => {
     breatheProgress.value = withRepeat(
@@ -153,6 +157,7 @@ function ConversationLoadingScreen({
       try {
         setErrorMessage(null);
         setConversationErrorMessage(null);
+        setConversationCharacter(null);
         setStatusMessage('대화방을 준비하고 있어요');
 
         const conversation = await startConversation(
@@ -315,6 +320,7 @@ function ConversationLoadingScreen({
         ) : null}
         <Animated.View style={[styles.characterWrap, sleepingCharacterStyle]}>
           <CompositedCharacterArtwork
+            key={displayCharacter?.characterId ?? 'conversation-loading-character'}
             baseImageUrl={
               (character as CharacterDetail | null | undefined)?.baseImageUrl ??
               (displayCharacter as CharacterDetail | null | undefined)?.baseImageUrl ??
