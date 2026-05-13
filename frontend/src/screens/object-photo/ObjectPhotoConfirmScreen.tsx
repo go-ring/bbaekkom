@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Animated,
+  Keyboard,
   Image,
+  KeyboardAvoidingView,
   type LayoutChangeEvent,
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -374,15 +377,46 @@ function CharacterCreationResultView({
   onSaveName: () => void;
   trimmedNameLength: number;
 }) {
+  const scrollViewRef = useRef<ScrollView>(null);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const scrollToNameInput = useCallback(() => {
+    setTimeout(() => {
+      scrollViewRef.current?.scrollToEnd({ animated: true });
+    }, 120);
+  }, []);
+
+  useEffect(() => {
+    const showSubscription = Keyboard.addListener(
+      'keyboardDidShow',
+      (event) => {
+        setKeyboardHeight(event.endCoordinates.height);
+        scrollToNameInput();
+      },
+    );
+    const hideSubscription = Keyboard.addListener('keyboardDidHide', () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSubscription.remove();
+      hideSubscription.remove();
+    };
+  }, [scrollToNameInput]);
+
   return (
-    <View className="flex-1 bg-background-base">
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      className="flex-1 bg-background-base"
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}
+    >
       <DetailHeader title="새 친구 완성" onBack={onBackHome} />
 
       <ScrollView
+        ref={scrollViewRef}
         className="flex-1"
         contentContainerStyle={{
           flexGrow: 1,
-          paddingBottom: 34,
+          paddingBottom: 80 + keyboardHeight,
           paddingHorizontal: 24,
           paddingTop: 28,
         }}
@@ -409,7 +443,7 @@ function CharacterCreationResultView({
             className="absolute inset-0 rounded-[32px]"
             style={HARD_SHADOW_OFFSET}
           />
-          <View className="overflow-hidden rounded-[32px] bg-white px-5 pb-7 pt-8">
+          <View className="overflow-hidden rounded-[32px] bg-white px-5 pb-5 pt-8">
             <View className="items-center">
               <View className="absolute top-8 h-64 w-64 rounded-full bg-primary/20" />
               <View className="absolute top-16 h-44 w-44 rounded-full bg-[#CFF8FF]" />
@@ -452,6 +486,7 @@ function CharacterCreationResultView({
             editable={!isSavingName}
             maxLength={MAX_CHARACTER_NAME_LENGTH}
             onChangeText={onChangeName}
+            onFocus={scrollToNameInput}
             placeholder="이름을 지어주세요"
             placeholderTextColor="rgba(0,0,0,0.35)"
             returnKeyType="done"
@@ -471,7 +506,7 @@ function CharacterCreationResultView({
           </View>
         </View>
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -649,9 +684,7 @@ function ObjectCandidatePreview({
                 ? '사진 속 사물을 찾고 있어요'
                 : '표시할 사물 영역이 없어요'}
             </Text>
-            {isCheckingCandidate ? (
-              <LoadingDots />
-            ) : null}
+            {isCheckingCandidate ? <LoadingDots /> : null}
           </View>
         </View>
       )}
