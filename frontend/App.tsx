@@ -137,6 +137,7 @@ function AppContent() {
     string | null
   >(null);
   const [cameraBackScreen, setCameraBackScreen] = useState<ScreenName>('Home');
+  const [isConversationLoading, setIsConversationLoading] = useState(false);
   const authStatus = useAuthStore((state) => state.authStatus);
   const unauthenticatedReason = useAuthStore(
     (state) => state.unauthenticatedReason,
@@ -229,6 +230,7 @@ function AppContent() {
     }
 
     setPreviousScreen(activeScreen);
+    setIsConversationLoading(false);
     setActiveScreen(screen);
   };
 
@@ -281,7 +283,8 @@ function AppContent() {
     activeScreen !== 'WeeklyReportDetail' &&
     activeScreen !== 'ChatReportDetail' &&
     activeScreen !== 'ChatDetail' &&
-    activeScreen !== 'ProfileSettings';
+    activeScreen !== 'ProfileSettings' &&
+    !isConversationLoading;
 
   const handleSelectedImage = async (image: Asset) => {
     try {
@@ -353,6 +356,7 @@ function AppContent() {
           <CurrentScreen
             screen={activeScreen}
             navigate={navigate}
+            onConversationLoadingChange={setIsConversationLoading}
             goBack={goBack}
             canGoBackFromProfileSelect={canGoBackFromProfileSelect}
             onLogin={handleLogin}
@@ -483,6 +487,7 @@ function CurrentScreen({
   goBack,
   canGoBackFromProfileSelect,
   onLogin,
+  onConversationLoadingChange,
   onChatReportPress,
   onChatDetailPress,
   onChangeReportSelectedDate,
@@ -500,6 +505,7 @@ function CurrentScreen({
 }: {
   screen: ScreenName;
   navigate: (screen: ScreenName) => void;
+  onConversationLoadingChange: (isLoading: boolean) => void;
   goBack: () => void;
   canGoBackFromProfileSelect: boolean;
   onLogin: () => void;
@@ -538,7 +544,12 @@ function CurrentScreen({
     case 'ProfileOnboarding':
       return <ProfileOnboardingScreen navigate={navigate} />;
     case 'Collection':
-      return <CollectionScreen navigate={navigate} />;
+      return (
+        <CollectionScreen
+          navigate={navigate}
+          onConversationLoadingChange={onConversationLoadingChange}
+        />
+      );
     case 'Report':
       return (
         <ReportScreen
@@ -592,7 +603,12 @@ function CurrentScreen({
       return <ObjectPhotoConfirmScreen navigate={navigate} />;
     case 'Home':
     default:
-      return <HomeScreen navigate={navigate} />;
+      return (
+        <HomeScreen
+          navigate={navigate}
+          onConversationLoadingChange={onConversationLoadingChange}
+        />
+      );
   }
 }
 

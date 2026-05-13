@@ -73,7 +73,7 @@ function ConversationLoadingScreen({
     (state) => state.setErrorMessage,
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [statusMessage, setStatusMessage] = useState(
+  const [, setStatusMessage] = useState(
     '잠시만 기다려 주세요',
   );
   const [retryKey, setRetryKey] = useState(0);
@@ -168,7 +168,13 @@ function ConversationLoadingScreen({
           return;
         }
 
-        setConversation(profileId, conversation.chatSessionId, conversation.character);
+        setConversation(
+          profileId,
+          conversation.chatSessionId,
+          conversation.character,
+          requestedTimerMinutes,
+          Date.now(),
+        );
         if (conversation.character) {
           setConversationCharacter(conversation.character);
         }
@@ -345,9 +351,9 @@ function ConversationLoadingScreen({
         <Text style={styles.title}>
           {isWakingUp ? '번쩍! 친구가 일어났어요' : '친구를 깨우는 중...'}
         </Text>
-        <Text style={[styles.subtitle, errorMessage && styles.errorText]}>
-          {errorMessage ?? statusMessage}
-        </Text>
+        {errorMessage ? (
+          <Text style={[styles.subtitle, styles.errorText]}>{errorMessage}</Text>
+        ) : null}
       </Animated.View>
       {errorMessage ? (
         <View style={styles.actions}>

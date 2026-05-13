@@ -103,7 +103,7 @@ function PinVerifyModal({
       submitTimeoutRef.current = null;
       scheduledPinRef.current = null;
       submittedPinRef.current = pin;
-      void onSubmitRef.current(pin);
+      Promise.resolve(onSubmitRef.current(pin)).catch(() => undefined);
     }, 120);
   }, [clearSubmitTimeout, isVerifying, pin, visible]);
 

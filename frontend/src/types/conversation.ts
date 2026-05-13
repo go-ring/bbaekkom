@@ -70,6 +70,8 @@ export type ConversationState = {
   profileId: number | null;
   chatSessionId: string | null;
   character: CharacterDetail | null;
+  requestedTimerMinutes: number | null;
+  startedAt: number | null;
   currentEmotion: string | null;
   connectionStatus: ConversationConnectionStatus;
   messages: ConversationMessage[];
@@ -86,6 +88,8 @@ export type ConversationState = {
     profileId: number,
     chatSessionId: string,
     character?: CharacterDetail | null,
+    requestedTimerMinutes?: number | null,
+    startedAt?: number | null,
   ) => void;
   setConversationCharacter: (character: CharacterDetail | null) => void;
   setCurrentEmotion: (emotion: string | null) => void;

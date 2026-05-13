@@ -8,6 +8,10 @@ export type CharacterStagePoint = {
   y: number;
 };
 
+export type CharacterStageSnapshot = CharacterStagePoint & {
+  scale: number;
+};
+
 type CharacterStageSize = {
   height: number;
   width: number;
@@ -355,6 +359,7 @@ function useCharacterStageMotion({
       });
     }
   }, [
+    characterVisualRadius,
     getFieldBottom,
     getFieldDepth,
     getFieldTop,
@@ -367,7 +372,6 @@ function useCharacterStageMotion({
     nearUserPoint,
     onEngagedReached,
     onInteractionTargetReached,
-    onEngagedReached,
     scale,
     stageSize.height,
     stageSize.width,
@@ -395,6 +399,29 @@ function useCharacterStageMotion({
     inputRange: [0, 1],
     outputRange: ['-2deg', '2deg'],
   });
+  const getCurrentCharacterSnapshot =
+    useCallback(async (): Promise<CharacterStageSnapshot> => {
+      clearMoveTimeout(moveTimeoutRef);
+      activeAnimationRef.current?.stop();
+
+      const [x, y, hopProgressValue, scaleValue] = await Promise.all([
+        readAnimatedNumber(translateX),
+        readAnimatedNumber(translateY),
+        readAnimatedNumber(hopProgress),
+        readAnimatedNumber(scale),
+      ]);
+      const hopOffsetY =
+        interpolateKeyframes(hopProgressValue, [0, 0.18, 0.5, 0.82, 1], [0, 0, -42, 0, 0]) +
+        interpolateKeyframes(hopProgressValue, [0, 0.18, 0.5, 0.82, 1], [0, 18, -8, 16, 0]);
+
+      currentPointRef.current = { x, y };
+
+      return {
+        scale: scaleValue,
+        x,
+        y: y + hopOffsetY,
+      };
+    }, [hopProgress, scale, translateX, translateY]);
 
   const characterMotionStyle = {
     height: characterSize,
@@ -418,6 +445,7 @@ function useCharacterStageMotion({
 
   return {
     characterMotionStyle,
+    getCurrentCharacterSnapshot,
     handleStageLayout,
     stageSize,
   };
@@ -486,6 +514,38 @@ function getDistance(left: CharacterStagePoint, right: CharacterStagePoint) {
 
 function interpolate(progress: number, min: number, max: number) {
   return min + progress * (max - min);
+}
+
+function interpolateKeyframes(
+  progress: number,
+  inputRange: number[],
+  outputRange: number[],
+) {
+  const lastIndex = inputRange.length - 1;
+
+  if (progress <= inputRange[0]) {
+    return outputRange[0];
+  }
+
+  for (let index = 1; index <= lastIndex; index += 1) {
+    if (progress <= inputRange[index]) {
+      const inputStart = inputRange[index - 1];
+      const inputEnd = inputRange[index];
+      const outputStart = outputRange[index - 1];
+      const outputEnd = outputRange[index];
+      const rangeProgress = (progress - inputStart) / Math.max(inputEnd - inputStart, 1);
+
+      return interpolate(rangeProgress, outputStart, outputEnd);
+    }
+  }
+
+  return outputRange[lastIndex];
+}
+
+function readAnimatedNumber(value: Animated.Value) {
+  return new Promise<number>((resolve) => {
+    value.stopAnimation(resolve);
+  });
 }
 
 function clamp(value: number, min: number, max: number) {
