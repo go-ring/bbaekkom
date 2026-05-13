@@ -45,6 +45,8 @@ type ObjectPhotoConfirmScreenProps = {
 
 function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
   const [characterName, setCharacterName] = useState('');
+  const [isCreationLoadingVisible, setIsCreationLoadingVisible] =
+    useState(false);
   const requestedImageKeyRef = useRef<string | null>(null);
   const queryClient = useQueryClient();
   const candidate = useObjectPhotoStore((state) => state.candidate);
@@ -111,6 +113,7 @@ function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
       });
     },
     onError: (error) => {
+      setIsCreationLoadingVisible(false);
       Alert.alert(
         '캐릭터 생성 실패',
         getApiErrorMessage(
@@ -250,6 +253,7 @@ function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
       return;
     }
 
+    setIsCreationLoadingVisible(true);
     characterMutation.mutate();
   }
 
@@ -263,8 +267,14 @@ function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
     navigate('ObjectInAppCamera');
   }
 
-  if (isCreatingCharacter) {
-    return <CharacterCreationLoadingScreen imageUri={displayImageUri} />;
+  if (isCreationLoadingVisible) {
+    return (
+      <CharacterCreationLoadingScreen
+        imageUri={displayImageUri}
+        isComplete={!isCreatingCharacter && hasCreatedCharacter}
+        onCompleteAnimationEnd={() => setIsCreationLoadingVisible(false)}
+      />
+    );
   }
 
   if (createdCharacter) {
@@ -309,7 +319,7 @@ function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
             style={HARD_SHADOW_OFFSET}
           />
           <View className="rounded-2xl bg-white px-7 pb-8 pt-9">
-            <Text className="text-center font-extrabold text-lg text-black">
+            <Text className="text-center text-lg font-extrabold text-black">
               {getStatusText({
                 hasCandidate,
                 hasCreatedCharacter,
@@ -319,7 +329,7 @@ function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
               })}
             </Text>
             {!createdCharacter && hasCandidate ? (
-              <Text className="mt-3 text-center font-bold text-sm leading-6 text-black/45">
+              <Text className="mt-3 text-center text-sm font-bold leading-6 text-black/45">
                 표시된 영역이 맞으면 바로 새 친구를 만들 수 있어요.
               </Text>
             ) : null}
@@ -425,15 +435,15 @@ function CharacterCreationResultView({
       >
         <View className="items-center">
           <View className="rounded-full bg-primary/30 px-5 py-2">
-            <Text className="font-extrabold text-sm text-black/70">
+            <Text className="text-sm font-extrabold text-black/70">
               새 친구가 깨어났어요
             </Text>
           </View>
 
-          <Text className="mt-5 text-center font-extrabold text-[28px] leading-9 text-black">
+          <Text className="mt-5 text-center text-[28px] font-extrabold leading-9 text-black">
             이제 이름을 불러줄 차례예요
           </Text>
-          <Text className="mt-3 text-center font-bold text-sm leading-6 text-black/45">
+          <Text className="mt-3 text-center text-sm font-bold leading-6 text-black/45">
             사진 속 사물이 아이와 대화할 수 있는 캐릭터가 되었어요.
           </Text>
         </View>
@@ -470,19 +480,19 @@ function CharacterCreationResultView({
                 prefix="성격"
               />
             </View>
-            <Text className="mt-4 text-center font-bold text-sm leading-6 text-black/45">
+            <Text className="mt-4 text-center text-sm font-bold leading-6 text-black/45">
               {character.speakingStyle}
             </Text>
           </View>
         </View>
 
         <View className="mt-7 rounded-[28px] bg-white px-6 py-6">
-          <Text className="text-center font-extrabold text-lg text-black">
+          <Text className="text-center text-lg font-extrabold text-black">
             이 친구를 뭐라고 부를까요?
           </Text>
           <TextInput
             accessibilityLabel="캐릭터 이름"
-            className="mt-5 rounded-2xl border-2 border-primary bg-background-base px-4 py-4 text-center font-extrabold text-xl text-black"
+            className="mt-5 rounded-2xl border-2 border-primary bg-background-base px-4 py-4 text-center text-xl font-extrabold text-black"
             editable={!isSavingName}
             maxLength={MAX_CHARACTER_NAME_LENGTH}
             onChangeText={onChangeName}
@@ -492,7 +502,7 @@ function CharacterCreationResultView({
             returnKeyType="done"
             value={characterName}
           />
-          <Text className="mt-2 text-right font-bold text-xs text-black/35">
+          <Text className="mt-2 text-right text-xs font-bold text-black/35">
             {trimmedNameLength}/{MAX_CHARACTER_NAME_LENGTH}
           </Text>
 
@@ -519,7 +529,7 @@ function CharacterResultChip({
 }) {
   return (
     <View className="rounded-full bg-background-base px-4 py-2">
-      <Text className="font-extrabold text-sm text-black/65">
+      <Text className="text-sm font-extrabold text-black/65">
         {prefix} · {label}
       </Text>
     </View>
@@ -558,7 +568,7 @@ function ConfirmActionButton({
           }`}
         >
           <Text
-            className={`font-extrabold text-lg ${
+            className={`text-lg font-extrabold ${
               variant === 'primary' ? 'text-black' : 'text-black/65'
             }`}
           >
@@ -593,7 +603,7 @@ function ObjectCandidatePreview({
   if (!imageUri) {
     return (
       <View className="h-full w-full items-center justify-center rounded-3xl bg-white">
-        <Text className="font-bold text-lg text-black/50">
+        <Text className="text-lg font-bold text-black/50">
           선택된 사진이 없어요
         </Text>
       </View>
@@ -671,7 +681,7 @@ function ObjectCandidatePreview({
               top: Math.max(16, overlayBox.top - 48),
             }}
           >
-            <Text className="font-extrabold text-sm text-black">
+            <Text className="text-sm font-extrabold text-black">
               여기를 찾았어요
             </Text>
           </View>
@@ -679,7 +689,7 @@ function ObjectCandidatePreview({
       ) : (
         <View className="absolute inset-0 items-center justify-center bg-black/35 px-8">
           <View className="rounded-3xl bg-white px-6 py-5">
-            <Text className="text-center font-extrabold text-base text-black">
+            <Text className="text-center text-base font-extrabold text-black">
               {isCheckingCandidate
                 ? '사진 속 사물을 찾고 있어요'
                 : '표시할 사물 영역이 없어요'}
