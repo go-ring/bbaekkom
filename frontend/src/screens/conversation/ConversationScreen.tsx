@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import {
   Animated,
@@ -64,6 +64,7 @@ type ConversationScreenProps = {
 };
 
 function ConversationScreen({ navigate }: ConversationScreenProps) {
+  const queryClient = useQueryClient();
   const [isEndingConversation, setIsEndingConversation] = useState(false);
   const [isSendingVoice, setIsSendingVoice] = useState(false);
   const [isAwaitingAiResponse, setIsAwaitingAiResponse] = useState(false);
@@ -587,6 +588,10 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
       if (isMonitoring) {
         stopMonitoring({ commitPendingSpeech: false }).catch(() => undefined);
       }
+
+        await queryClient.invalidateQueries({
+          queryKey: ['recentCharacter', profileId],
+        });
 
       setIsCharacterSpeaking(false);
       stopConversationTts().catch(() => undefined);
