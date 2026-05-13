@@ -18,7 +18,7 @@ SAM_MODEL_ID = "facebook/sam-vit-base"
 GROUNDING_DINO_MODEL_ID = "IDEA-Research/grounding-dino-base"
 GROUNDING_DINO_PROMPT = (
     "cartoon left eye. cartoon right eye. cartoon eye. "
-    "cartoon nose. cartoon smiling mouth. mouth."
+    "cartoon smiling mouth. mouth."
 )
 ROLE_Z_INDEX = {
     "body": 10,
@@ -125,8 +125,17 @@ def _extract_face_assets_with_grounded_sam(
         )
         for name, box in boxes.items()
     }
+    # `nose` is a runtime-synthesized animation asset, not a part requested
+    # from the image model. Filling it from the eye/mouth palette keeps the
+    # public face schema unchanged while avoiding fragile tiny-part detection.
     face_parts = {
-        name: _save_masked_part_crop(image, part_masks[name], box, output_dir / f"{name}.png")
+        name: _save_masked_part_crop(
+            image,
+            part_masks[name],
+            box,
+            output_dir / f"{name}.png",
+            replacement_color=_pick_nose_replacement_color(rgb, part_masks) if name == "nose" else None,
+        )
         for name, box in boxes.items()
     }
 
@@ -242,8 +251,6 @@ def _safe_detection_label(raw_label: Any) -> str:
 def _infer_grounded_face_role(label: str) -> str | None:
     if "eye" in label:
         return "eye"
-    if "nose" in label:
-        return "nose"
     if "mouth" in label or "lip" in label:
         return "mouth"
     return None
@@ -326,20 +333,22 @@ def _select_grounded_face_boxes(
     image_width: int,
     image_height: int,
 ) -> dict[str, BoundingBox]:
+    # GroundingDINO is intentionally used only for generated parts.
+    # The generation prompt leaves the center area empty, and the runtime
+    # creates a synthetic nose from the detected eye geometry below.
     eyes = sorted(
         [detection for detection in detections if detection.role == "eye"],
         key=lambda detection: detection.score,
         reverse=True,
     )
     left_eye_box, right_eye_box = _select_grounded_eye_boxes(eyes, image_width, image_height)
-    nose = _select_best_grounded_detection(detections, "nose")
     mouth = _select_best_grounded_detection(detections, "mouth")
+    mouth_box = (
+        mouth.box
+        if mouth is not None
+        else _infer_missing_face_part_box("mouth", left_eye_box, right_eye_box, image_width, image_height)
+    )
 
-    if nose is None:
-        logger.warning(
-            "GroundingDINO missed nose; using inferred nose box. detections=%s",
-            [asdict(detection) for detection in detections],
-        )
     if mouth is None:
         logger.warning(
             "GroundingDINO missed mouth; using inferred mouth box. detections=%s",
@@ -349,12 +358,7 @@ def _select_grounded_face_boxes(
     return {
         "left_eye": left_eye_box,
         "right_eye": right_eye_box,
-        "nose": nose.box
-        if nose is not None
-        else _infer_missing_face_part_box("nose", left_eye_box, right_eye_box, image_width, image_height),
-        "mouth": mouth.box
-        if mouth is not None
-        else _infer_missing_face_part_box("mouth", left_eye_box, right_eye_box, image_width, image_height),
+        "mouth": mouth_box,
     }
 
 
@@ -407,46 +411,6 @@ def _box_overlap_ratio(first: BoundingBox, second: BoundingBox) -> float:
     overlap = (right - left) * (bottom - top)
     smaller_area = min(first.width * first.height, second.width * second.height)
     return overlap / max(1, smaller_area)
-
-
-def _segment_grounded_boxes_with_sam(
-    image: Image.Image,
-    boxes: dict[str, BoundingBox],
-) -> dict[str, np.ndarray]:
-    model, processor, device = _load_sam()
-    names = list(FACE_PART_NAMES)
-    input_boxes = [[_box_to_xyxy(boxes[name]) for name in names]]
-    inputs = processor(image, input_boxes=input_boxes, return_tensors="pt").to(device)
-
-    import torch
-
-    with torch.no_grad():
-        outputs = model(**inputs)
-
-    masks_tensor = processor.post_process_masks(
-        outputs.pred_masks.detach().cpu(),
-        inputs["original_sizes"].detach().cpu(),
-        inputs["reshaped_input_sizes"].detach().cpu(),
-    )[0]
-    scores = outputs.iou_scores.detach().cpu().numpy()[0]
-    masks = masks_tensor.numpy()
-
-    part_masks: dict[str, np.ndarray] = {}
-    for index, name in enumerate(names):
-        selected = _select_sam_mask(masks[index], scores[index])
-        cleaned = _clean_grounded_sam_mask(
-            selected,
-            boxes[name],
-            image_width=image.width,
-            image_height=image.height,
-        )
-        if cleaned is None:
-            raise LLMException(
-                message="SAM이 얼굴 파츠 마스크를 안정적으로 만들지 못했습니다.",
-                data={"part": name, "box": asdict(boxes[name])},
-            )
-        part_masks[name] = cleaned
-    return part_masks
 
 
 def _clean_grounded_sam_mask(
@@ -505,8 +469,8 @@ def _segment_grounded_boxes_with_sam(
     boxes: dict[str, BoundingBox],
 ) -> dict[str, np.ndarray]:
     model, processor, device = _load_sam()
-    names = list(FACE_PART_NAMES)
-    input_boxes = [[_box_to_xyxy(boxes[name]) for name in names]]
+    generated_part_names = ["left_eye", "right_eye", "mouth"]
+    input_boxes = [[_box_to_xyxy(boxes[name]) for name in generated_part_names]]
     inputs = processor(image, input_boxes=input_boxes, return_tensors="pt").to(device)
 
     import torch
@@ -523,7 +487,7 @@ def _segment_grounded_boxes_with_sam(
     masks = masks_tensor.numpy()
 
     part_masks: dict[str, np.ndarray] = {}
-    for index, name in enumerate(names):
+    for index, name in enumerate(generated_part_names):
         selected = _select_sam_mask(masks[index], scores[index])
         cleaned = _clean_grounded_sam_mask(
             selected,
@@ -539,7 +503,42 @@ def _segment_grounded_boxes_with_sam(
             )
             cleaned = _ellipse_mask_from_box(boxes[name], image.width, image.height)
         part_masks[name] = cleaned
+
+    # The source image intentionally contains no generated nose. We still
+    # produce a nose asset so the downstream face schema and animation manifest
+    # remain stable; its geometry comes from the detected eye positions.
+    part_masks["nose"] = _build_synthetic_nose_mask(part_masks, image.width, image.height)
     return part_masks
+
+
+def _build_synthetic_nose_mask(
+    part_masks: dict[str, np.ndarray],
+    image_width: int,
+    image_height: int,
+) -> np.ndarray:
+    left_eye = _bbox_from_mask(_as_binary_mask(part_masks["left_eye"]))
+    right_eye = _bbox_from_mask(_as_binary_mask(part_masks["right_eye"]))
+    nose_box = _infer_missing_face_part_box(
+        "nose",
+        left_eye,
+        right_eye,
+        image_width,
+        image_height,
+    )
+    return _ellipse_mask_from_box(nose_box, image_width, image_height)
+
+
+def _sample_face_reference_colors(
+    rgb: np.ndarray,
+    part_masks: dict[str, np.ndarray],
+) -> list[np.ndarray]:
+    colors: list[np.ndarray] = []
+    for name in ("left_eye", "right_eye", "mouth"):
+        pixels = rgb[_as_binary_mask(part_masks[name]) > 0]
+        if pixels.size == 0:
+            continue
+        colors.append(np.median(pixels.astype(np.int16), axis=0))
+    return colors
 
 
 def _ellipse_mask_from_box(
@@ -860,16 +859,31 @@ def _save_masked_part_crop(
     mask: np.ndarray,
     box: BoundingBox,
     output_path: Path,
+    replacement_color: np.ndarray | None = None,
 ) -> FacePartImage:
-    # 원본 RGB crop에 SAM 마스크를 alpha 채널로 입혀 투명 배경 파츠 PNG를 저장합니다.
+    # 원본 RGB crop에 파츠 마스크를 alpha 채널로 입혀 투명 배경 PNG를 저장합니다.
+    # 코는 생성 이미지에서 잘라낸 파츠가 아니라 합성 마스크를 같은 저장 경로로 통과시킵니다.
     crop = image.crop((box.x, box.y, box.x + box.width, box.y + box.height)).convert("RGBA")
     alpha = mask[box.y : box.y + box.height, box.x : box.x + box.width]
     crop_array = np.array(crop)
     crop_array[:, :, 3] = alpha
+    if replacement_color is not None:
+        crop_array[alpha > 0, :3] = np.asarray(replacement_color, dtype=np.uint8)
     crop_array[alpha == 0, :3] = 0
     crop = Image.fromarray(crop_array, mode="RGBA")
     crop.save(output_path)
     return _saved_image_from_path(output_path)
+
+
+def _pick_nose_replacement_color(
+    rgb: np.ndarray,
+    part_masks: dict[str, np.ndarray],
+) -> np.ndarray | None:
+    colors = _sample_face_reference_colors(rgb, part_masks)
+    if not colors:
+        return None
+    color = np.median(np.vstack(colors), axis=0)
+    return np.clip(color, 0, 255).astype(np.uint8)
 
 
 def _save_inpainted_image(
@@ -888,10 +902,16 @@ def _save_inpainted_image(
         expanded_part_mask = _dilate_mask(part_masks[name], size=11)
         mask = np.maximum(mask, expanded_part_mask)
 
+    nose_bridge_mask = _build_nose_bridge_inpaint_mask(part_masks, rgb.shape[1], rgb.shape[0])
+    face_region_mask = _build_face_region_inpaint_mask(part_masks, rgb.shape[1], rgb.shape[0])
+    mask = np.maximum(mask, nose_bridge_mask)
+    mask = np.maximum(mask, face_region_mask)
     mask = _close_mask(mask, size=7)
     mask = _dilate_mask(mask, size=13)
     Image.fromarray(mask).convert("L").save(output_dir / "inpaint_mask.png")
     Image.fromarray(parts_mask).convert("L").save(output_dir / "parts_mask.png")
+    Image.fromarray(nose_bridge_mask).convert("L").save(output_dir / "nose_bridge_mask.png")
+    Image.fromarray(face_region_mask).convert("L").save(output_dir / "face_region_mask.png")
 
     lama_output = _try_lama_inpaint(rgb, mask)
     if lama_output is None:
@@ -901,6 +921,101 @@ def _save_inpainted_image(
     rgba_output[rgba_output[:, :, 3] == 0, :3] = 0
     Image.fromarray(rgba_output, mode="RGBA").save(output_path)
     return _saved_image_from_path(output_path)
+
+
+def _build_nose_bridge_inpaint_mask(
+    part_masks: dict[str, np.ndarray],
+    image_width: int,
+    image_height: int,
+) -> np.ndarray:
+    # Defense-in-depth for image models that ignore the "empty center" prompt:
+    # always inpaint the central band between the eyes and mouth before adding
+    # our runtime-synthesized nose asset.
+    left_eye = _bbox_from_mask(_as_binary_mask(part_masks["left_eye"]))
+    right_eye = _bbox_from_mask(_as_binary_mask(part_masks["right_eye"]))
+    mouth = _bbox_from_mask(_as_binary_mask(part_masks["mouth"]))
+
+    left_eye_center_x = left_eye.x + left_eye.width / 2
+    right_eye_center_x = right_eye.x + right_eye.width / 2
+    eye_center_x = (left_eye_center_x + right_eye_center_x) / 2
+    eye_distance = max(1.0, abs(right_eye_center_x - left_eye_center_x))
+    eye_bottom = max(left_eye.y + left_eye.height, right_eye.y + right_eye.height)
+    mouth_top = mouth.y
+
+    top = min(eye_bottom, mouth_top)
+    bottom = max(eye_bottom, mouth_top)
+    if bottom - top < image_height * 0.015:
+        bottom = top + max(12, int(round(image_height * 0.035)))
+
+    bridge_width = max(24, int(round(eye_distance * 0.72)))
+    pad_y = max(12, int(round((bottom - top) * 0.32)))
+    box = _clamp_box(
+        BoundingBox(
+            x=int(round(eye_center_x - bridge_width / 2)),
+            y=int(round(top - pad_y)),
+            width=bridge_width,
+            height=int(round((bottom - top) + pad_y * 2)),
+        ),
+        image_width,
+        image_height,
+    )
+
+    mask = Image.new("L", (image_width, image_height), 0)
+    draw = ImageDraw.Draw(mask)
+    radius = max(8, min(box.width, box.height) // 4)
+    draw.rounded_rectangle(
+        (
+            box.x,
+            box.y,
+            box.x + box.width,
+            box.y + box.height,
+        ),
+        radius=radius,
+        fill=255,
+    )
+    return np.array(mask, dtype=np.uint8)
+
+
+def _build_face_region_inpaint_mask(
+    part_masks: dict[str, np.ndarray],
+    image_width: int,
+    image_height: int,
+) -> np.ndarray:
+    boxes = [_bbox_from_mask(_as_binary_mask(part_masks[name])) for name in FACE_PART_NAMES]
+    left = min(box.x for box in boxes)
+    top = min(box.y for box in boxes)
+    right = max(box.x + box.width for box in boxes)
+    bottom = max(box.y + box.height for box in boxes)
+
+    face_width = right - left
+    face_height = bottom - top
+    pad_x = max(18, int(round(face_width * 0.22)))
+    pad_y = max(18, int(round(face_height * 0.28)))
+    box = _clamp_box(
+        BoundingBox(
+            x=left - pad_x,
+            y=top - pad_y,
+            width=face_width + pad_x * 2,
+            height=face_height + pad_y * 2,
+        ),
+        image_width,
+        image_height,
+    )
+
+    mask = Image.new("L", (image_width, image_height), 0)
+    draw = ImageDraw.Draw(mask)
+    radius = max(10, min(box.width, box.height) // 5)
+    draw.rounded_rectangle(
+        (
+            box.x,
+            box.y,
+            box.x + box.width,
+            box.y + box.height,
+        ),
+        radius=radius,
+        fill=255,
+    )
+    return np.array(mask, dtype=np.uint8)
 
 
 def _try_lama_inpaint(rgb: np.ndarray, mask: np.ndarray) -> np.ndarray | None:

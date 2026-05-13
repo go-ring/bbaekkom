@@ -42,6 +42,7 @@ def remove_background_with_birefnet(
     image = Image.open(source).convert("RGB")
     mask = _predict_foreground_mask(image)
     rgba = _compose_transparent_image(image, mask)
+    rgba = _fit_foreground_to_square_canvas(rgba, canvas_size=1024, padding_ratio=0.12)
     rgba.save(output, format="PNG")
 
     _validate_transparent_image(output)
@@ -162,6 +163,44 @@ def _compose_transparent_image(image: Image.Image, mask: Image.Image) -> Image.I
     alpha = array[:, :, 3]
     array[alpha == 0, :3] = 0
     return Image.fromarray(array, mode="RGBA")
+
+
+def _fit_foreground_to_square_canvas(
+    image: Image.Image,
+    canvas_size: int,
+    padding_ratio: float,
+) -> Image.Image:
+    rgba = image.convert("RGBA")
+    alpha = np.array(rgba)[:, :, 3]
+    ys, xs = np.where(alpha > 10)
+    if len(xs) == 0 or len(ys) == 0:
+        return rgba.resize((canvas_size, canvas_size), Image.Resampling.LANCZOS)
+
+    left = int(xs.min())
+    top = int(ys.min())
+    right = int(xs.max()) + 1
+    bottom = int(ys.max()) + 1
+    foreground = rgba.crop((left, top, right, bottom))
+    foreground_width, foreground_height = foreground.size
+
+    available_size = max(1, int(round(canvas_size * (1 - padding_ratio * 2))))
+    scale = min(
+        available_size / max(1, foreground_width),
+        available_size / max(1, foreground_height),
+        1.0,
+    )
+    resized_size = (
+        max(1, int(round(foreground_width * scale))),
+        max(1, int(round(foreground_height * scale))),
+    )
+    if resized_size != foreground.size:
+        foreground = foreground.resize(resized_size, Image.Resampling.LANCZOS)
+
+    canvas = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
+    paste_x = (canvas_size - foreground.width) // 2
+    paste_y = (canvas_size - foreground.height) // 2
+    canvas.alpha_composite(foreground, (paste_x, paste_y))
+    return canvas
 
 
 def _validate_transparent_image(image_path: Path) -> None:
