@@ -81,6 +81,7 @@ public enum ErrorCode {
     FACE_ASSET_NOT_FOUND(HttpStatus.NOT_FOUND, "기본 표정 파츠를 찾을 수 없습니다."),
     CHARACTER_IMAGE_STORAGE_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "캐릭터 이미지 저장 중 오류가 발생했습니다."),
     CHARACTER_THUMBNAIL_GENERATION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "캐릭터 썸네일 생성 중 오류가 발생했습니다."),
+    DEFAULT_CHARACTER_CREATION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "기본 캐릭터 생성 중 오류가 발생했습니다."),
     /** 사물 이미지 파일 누락 */
     OBJECT_IMAGE_FILE_REQUIRED(HttpStatus.BAD_REQUEST, "이미지 파일은 필수입니다."),
     /** 지원하지 않는 사물 이미지 파일 형식 */
