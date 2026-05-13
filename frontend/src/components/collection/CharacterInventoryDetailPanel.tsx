@@ -26,7 +26,6 @@ import {
   getCharacterDetailDisplayName,
   getCharacterDisplayImageUrl,
   getCharacterDisplayName,
-  hasCharacterName,
   isCharacterDetail,
 } from '../../utils/collection/characterDisplay';
 import SettingIcon from '../../assets/icons/common/settingIcon.svg';
@@ -103,7 +102,7 @@ function CharacterInventoryDetailPanel({
   timerMinutes: number;
 }) {
   const detail = isCharacterDetail(character) ? character : undefined;
-  const canStartConversation = hasCharacterName(character) && !isLoading;
+  const canStartConversation = !isLoading;
   const { height } = useWindowDimensions();
   const preferredPanelHeight = clamp(
     height * DETAIL_PANEL_HEIGHT_RATIO,

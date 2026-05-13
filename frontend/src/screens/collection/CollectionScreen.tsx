@@ -297,22 +297,19 @@ function CharacterCollectionScreen({
     setTimerMinutes(
       getCharacterMinutes(firstCharacter) ?? DEFAULT_TIMER_MINUTES,
     );
-
-    if (!hasCharacterName(firstCharacter)) {
-      setCharacterNameErrorMessage('');
-      setPendingNameSetupCharacter(firstCharacter);
-      setIsNameSetupModalVisible(true);
-    }
   }, [characters, selectedCharacterId, viewMode]);
 
   const selectInventoryCharacter = (
     character: CharacterSummary,
     minutes?: number | null,
   ) => {
-    if (
-      selectedCharacterId === character.characterId &&
-      hasCharacterName(character)
-    ) {
+    if (selectedCharacterId === character.characterId) {
+      if (!hasCharacterName(character)) {
+        setCharacterNameErrorMessage('');
+        setPendingNameSetupCharacter(character);
+        setIsNameSetupModalVisible(true);
+      }
+
       return true;
     }
 
@@ -484,7 +481,18 @@ function CharacterCollectionScreen({
   };
 
   const startConversationFromInventory = () => {
-    if (!selectedProfileId || !selectedCharacterQuery.data) {
+    if (!selectedProfileId || !selectedCharacter) {
+      return;
+    }
+
+    if (!hasCharacterName(selectedCharacter)) {
+      setCharacterNameErrorMessage('');
+      setPendingNameSetupCharacter(selectedCharacter);
+      setIsNameSetupModalVisible(true);
+      return;
+    }
+
+    if (!selectedCharacterQuery.data) {
       return;
     }
 
