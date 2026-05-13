@@ -239,6 +239,14 @@ function CharacterCollectionScreen({
     selectedCharacterQuery.data ??
     selectedCharacterSummary ??
     findSelectedCharacter(selectedCharacterId, characters);
+  const nameSetupDefaultName =
+    pendingNameSetupCharacter !== null
+      ? pendingNameSetupCharacter.characterName
+      : selectedCharacter?.characterName;
+  const nameSetupObjectName =
+    pendingNameSetupCharacter !== null
+      ? pendingNameSetupCharacter.objectName
+      : selectedCharacter?.objectName;
 
   useEffect(() => {
     if (!selectedCharacterQuery.data) {
@@ -535,15 +543,10 @@ function CharacterCollectionScreen({
         visible={isDeleteConfirmVisible}
       />
       <CharacterNameSetupModal
-        defaultName={
-          pendingNameSetupCharacter?.characterName ??
-          selectedCharacter?.characterName
-        }
+        defaultName={nameSetupDefaultName}
         errorMessage={characterNameErrorMessage}
         isSaving={updateCharacterNameMutation.isPending}
-        objectName={
-          pendingNameSetupCharacter?.objectName ?? selectedCharacter?.objectName
-        }
+        objectName={nameSetupObjectName}
         onClose={() => {
           if (updateCharacterNameMutation.isPending) {
             return;
