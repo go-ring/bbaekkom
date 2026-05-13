@@ -4,7 +4,7 @@ import re
 from typing import Any
 
 from app.core.config import settings
-from app.core.exceptions import STTModelException
+from app.core.exceptions import STTModelException, STTValidationException
 
 logger = logging.getLogger(__name__)
 
@@ -136,6 +136,10 @@ def _extract_transcription_text(results: Any) -> str:
         return ""
 
     first_result = results[0] if isinstance(results, list) else results
+
+    if isinstance(first_result, str):
+        return first_result.strip()
+
     text = getattr(first_result, "text", None)
 
     if isinstance(text, str):
@@ -146,7 +150,7 @@ def _extract_transcription_text(results: Any) -> str:
         if isinstance(dict_text, str):
             return dict_text.strip()
 
-    return str(first_result).strip()
+    return ""
 
 
 def _extract_transcription_language(results: Any) -> str:
@@ -178,6 +182,32 @@ def _is_valid_korean_transcription(text: str) -> bool:
     return bool(HANGUL_PATTERN.search(text))
 
 
+def _is_context_leakage(text: str) -> bool:
+    """
+    Qwen3-ASR가 무음/잡음 입력에서 context 힌트를 결과처럼 반환하는 경우를 막습니다.
+
+    context는 인식 보조 정보일 뿐 사용자 발화로 저장되면 안 됩니다.
+    """
+    normalized_text = _normalize_text_for_comparison(text)
+    normalized_context = _normalize_text_for_comparison(_get_qwen_context())
+
+    if not normalized_text or not normalized_context:
+        return False
+
+    return (
+        normalized_text == normalized_context
+        or normalized_context in normalized_text
+        or (
+            normalized_text in normalized_context
+            and len(normalized_text) >= 20
+        )
+    )
+
+
+def _normalize_text_for_comparison(text: str) -> str:
+    return re.sub(r"\s+", "", text).strip()
+
+
 def _run_transcription(model: Any, file_path: str) -> str:
     """Qwen3-ASR 모델에 WAV 파일 경로를 전달해 STT를 수행합니다."""
     results = model.transcribe(
@@ -189,9 +219,36 @@ def _run_transcription(model: Any, file_path: str) -> str:
     text = _extract_transcription_text(results)
     logger.info("Qwen3-ASR 변환 완료: language=%s text=%s", language or "-", text)
 
-    if text and not _is_valid_korean_transcription(text):
-        logger.warning("한국어가 아닌 STT 결과를 폐기합니다: %s", text)
-        return ""
+    if not text:
+        logger.warning(
+            "Qwen3-ASR 결과에 유효한 text가 없습니다: resultType=%s language=%s",
+            type(results).__name__,
+            language or "-",
+        )
+        raise STTValidationException(
+            message="인식할 수 있는 발화가 없습니다.",
+            data={"language": language or None},
+        )
+
+    if _is_context_leakage(text):
+        logger.warning(
+            "STT context가 결과로 반환되어 폐기합니다: text=%s",
+            text,
+        )
+        raise STTValidationException(
+            message="인식할 수 있는 발화가 없습니다.",
+            data={"language": language or None, "reason": "context_leakage"},
+        )
+
+    if not _is_valid_korean_transcription(text):
+        logger.warning(
+            "한국어가 아닌 STT 결과를 폐기합니다: text=%s",
+            text,
+        )
+        raise STTValidationException(
+            message="인식할 수 있는 한국어 발화가 없습니다.",
+            data={"language": language or None},
+        )
 
     return text
 
@@ -201,6 +258,8 @@ async def transcribe_preprocessed_audio(file_path: str) -> str:
     try:
         model = await get_qwen3_asr_model()
         return await asyncio.to_thread(_run_transcription, model, file_path)
+    except STTValidationException:
+        raise
     except STTModelException:
         raise
     except Exception as exc:

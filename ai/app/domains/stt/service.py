@@ -20,7 +20,11 @@ async def transcribe_audio(file_path: str) -> str:
     try:
         preprocess_result = await asyncio.to_thread(preprocess_for_stt, file_path)
         preprocessed_path = preprocess_result.file_path
-        return await transcribe_preprocessed_audio(preprocessed_path)
+        text = await transcribe_preprocessed_audio(preprocessed_path)
+        if not text.strip():
+            raise STTValidationException(message="인식할 수 있는 발화가 없습니다.")
+
+        return text
     except STTModelException:
         raise
     except STTValidationException:
