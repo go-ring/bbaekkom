@@ -1,5 +1,7 @@
 package com.samulnori.bbaekkom.domain.chat.client;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.samulnori.bbaekkom.common.dto.AiApiResponse;
 import com.samulnori.bbaekkom.common.exception.BbaekkomException;
 import com.samulnori.bbaekkom.common.exception.ErrorCode;
@@ -31,6 +33,8 @@ public class ChatAiHttpClient implements ChatAiClient {
     private static final String FILE_PART_NAME = "file";
     private static final String IS_INTERRUPTED_PART_NAME = "isInterrupted";
     private static final String DEFAULT_FILE_NAME = "audio.wav";
+    private static final String TTS_PROVIDER_ERROR_CODE = "TTS_PROVIDER_ERROR";
+    private static final int RATE_LIMIT_STATUS_CODE = 429;
     private static final MediaType DEFAULT_CONTENT_TYPE = MediaType.APPLICATION_OCTET_STREAM;
     private static final ParameterizedTypeReference<AiApiResponse<Void>> VOID_RESPONSE_TYPE =
             new ParameterizedTypeReference<>() {
@@ -43,9 +47,13 @@ public class ChatAiHttpClient implements ChatAiClient {
             };
 
     private final WebClient aiWebClient;
+    private final ObjectMapper objectMapper;
 
-    public ChatAiHttpClient(@Qualifier("aiWebClient") WebClient aiWebClient) {
+    public ChatAiHttpClient(
+            @Qualifier("aiWebClient") WebClient aiWebClient,
+            ObjectMapper objectMapper) {
         this.aiWebClient = aiWebClient;
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -150,6 +158,9 @@ public class ChatAiHttpClient implements ChatAiClient {
                     "AI server response error - status: {}, body: {}",
                     responseException.getStatusCode(),
                     responseException.getResponseBodyAsString());
+            if (isTtsRateLimitResponse(responseException.getResponseBodyAsString())) {
+                return new BbaekkomException(ErrorCode.AI_TTS_RATE_LIMITED);
+            }
             return new BbaekkomException(ErrorCode.AI_SERVER_RESPONSE_ERROR);
         }
         if (isTimeout(e)) {
@@ -159,6 +170,36 @@ public class ChatAiHttpClient implements ChatAiClient {
             return new BbaekkomException(ErrorCode.AI_SERVER_CONNECTION_FAILED);
         }
         return new BbaekkomException(fallbackCode);
+    }
+
+    private boolean isTtsRateLimitResponse(String responseBody) {
+        if (responseBody == null || responseBody.isBlank()) {
+            return false;
+        }
+        try {
+            JsonNode error = objectMapper.readTree(responseBody).path("error");
+            String aiErrorCode = error.path("code").asText();
+            if (!TTS_PROVIDER_ERROR_CODE.equals(aiErrorCode)) {
+                return false;
+            }
+
+            JsonNode details = error.path("details");
+            int providerStatus = details.path("provider_status").asInt(0);
+            if (providerStatus == RATE_LIMIT_STATUS_CODE) {
+                return true;
+            }
+
+            return containsRateLimitSignal(responseBody);
+        } catch (Exception parseException) {
+            log.debug("Failed to parse AI error response body.", parseException);
+            return false;
+        }
+    }
+
+    private boolean containsRateLimitSignal(String responseBody) {
+        String normalizedBody = responseBody.toLowerCase();
+        return normalizedBody.contains("429")
+                || normalizedBody.contains("resource exhausted");
     }
 
     private boolean isTimeout(Throwable e) {

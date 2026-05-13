@@ -115,6 +115,8 @@ public enum ErrorCode {
     AI_SERVER_TIMEOUT(HttpStatus.GATEWAY_TIMEOUT, "AI 서버 응답 시간이 초과되었습니다."),
     /** AI 서버 응답 처리 실패 */
     AI_SERVER_RESPONSE_ERROR(HttpStatus.BAD_GATEWAY, "AI 서버 응답 처리 중 오류가 발생했습니다."),
+    /** TTS 제공자 요청 한도 초과 */
+    AI_TTS_RATE_LIMITED(HttpStatus.SERVICE_UNAVAILABLE, "음성 생성 요청이 많아 잠시 지연되고 있습니다. 잠시 후 다시 시도해주세요."),
     /** AI 채팅 메시지 처리 실패 */
     AI_CHAT_MESSAGE_PROCESSING_FAILED(HttpStatus.BAD_GATEWAY, "AI 채팅 메시지 처리 중 오류가 발생했습니다."),
     /** AI 대화 요약 처리 실패 */
