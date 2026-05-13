@@ -1,11 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  Image,
-  Pressable,
-  Text,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -27,10 +21,10 @@ import {
   hasCharacterName,
   isCharacterDetail,
 } from '../../utils/collection/characterDisplay';
+import SettingIcon from '../../assets/icons/common/settingIcon.svg';
 import CharacterArtwork from './CharacterArtwork';
 import InlineHiddenPromptSection from './InlineHiddenPromptSection';
 
-const settingsIcon = require('../../assets/images/webp/collection/settings.webp');
 const DETAIL_PANEL_HEIGHT_RATIO = 0.58;
 const DETAIL_PANEL_MIN_HEIGHT = 408;
 const DETAIL_PANEL_MAX_HEIGHT = 486;
@@ -153,11 +147,7 @@ function CharacterInventoryDetailPanel({
             className="h-10 w-10 items-center justify-center rounded-full bg-profile-yellow/70"
             onPress={onParentModePress}
           >
-            <Image
-              className="h-5 w-5"
-              resizeMode="contain"
-              source={settingsIcon}
-            />
+            <SettingIcon height={20} width={20} />
           </Pressable>
         )}
       </View>

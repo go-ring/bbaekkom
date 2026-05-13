@@ -88,7 +88,6 @@ const STARTUP_IMAGE_ASSETS: ImageSourcePropType[] = [
   require('./src/assets/images/mascot/mascot-bear-peek-loading.png'),
   require('./src/assets/images/mascot/mascot-fire-wave-loading.png'),
   require('./src/assets/images/brand/appLogo.png'),
-  require('./src/assets/images/webp/collection/settings.webp'),
   require('./src/assets/images/modal/image/photoButton.png'),
   require('./src/assets/images/modal/image/uploadButton.png'),
   require('./src/assets/conversation/wave_hand.png'),
