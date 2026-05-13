@@ -21,6 +21,7 @@ import type {
 import Animated, {
   Extrapolation,
   interpolate,
+  runOnJS,
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
@@ -53,7 +54,9 @@ const AnimatedScrollView = Animated.createAnimatedComponent(ScrollView);
 
 const REPORT_PAGE_HEIGHT_RATIO = 1.96;
 const REPORT_HORIZONTAL_MARGIN = 48;
-const REPORT_PAGINATION_SPACE = 36;
+const REPORT_PAGINATION_SPACE = 64;
+const REPORT_PAGINATION_GAP = 7;
+const REPORT_SCROLL_BOTTOM_SPACE = 80;
 
 const TEACHER_MASCOT_CARD_IMAGE = require('../../assets/images/mascot/mascot-teacher-card.webp');
 const REPORT_COVER_BACKGROUND_IMAGE = require('../../assets/images/report/background.webp');
@@ -89,8 +92,8 @@ const COVER_TITLE_HIGHLIGHT_STYLE = {
 } as const;
 
 const COVER_MASCOT_CARD_STYLE = {
-  height: 314,
-  width: 486,
+  height: 302,
+  width: 467,
 } as const;
 
 const COVER_TITLE_TEXT_STYLE = {
@@ -105,6 +108,12 @@ const COVER_TITLE_TEXT_STYLE = {
 const COVER_STAT_VALUE_TEXT_STYLE = {
   fontFamily: REPORT_COVER_TITLE_FONT,
   lineHeight: 33,
+} as const;
+const COVER_STAT_CARD_STYLE = {
+  height: 80,
+} as const;
+const COVER_SCROLL_CONTENT_STYLE = {
+  paddingBottom: REPORT_SCROLL_BOTTOM_SPACE + 1.5,
 } as const;
 
 const REPORT_YELLOW_SHADOW_STYLE = {
@@ -139,10 +148,12 @@ const WORD_CARD_MASCOT_IMAGE_STYLE = {
 } as const;
 
 const GUIDE_SUMMARY_BEAR_BOOK_IMAGE_STYLE = {
-  bottom: -20,
-  height: 134,
+  bottom: -70,
+  elevation: 4,
+  height: 124,
   right: -20,
-  width: 134,
+  width: 124,
+  zIndex: 4,
 } as const;
 
 const GUIDE_SUMMARY_FIRE_IMAGE_STYLE = {
@@ -194,21 +205,21 @@ const TABLE_OF_GROWTH_ICON_STYLE = {
 } as const;
 
 const DEVELOPMENT_HAPPY_BBAEKKOM_IMAGE_STYLE = {
-  height: 150,
-  right: -8,
-  top: 560,
-  width: 132,
+  height: 125,
+  right: -11,
+  top: 660,
+  width: 117,
   zIndex: 20,
 } as const;
 
 const COVER_STAT_VALUE_POSITION_BY_VARIANT = {
   chat: {
     left: 16,
-    top: 47,
+    top: 34,
   },
   time: {
     left: 16,
-    top: 47,
+    top: 34,
   },
 } as const;
 
@@ -259,7 +270,8 @@ function WeeklyReportSection({
     Math.round((sectionHeight - pageHeight) / 2),
     0,
   );
-  const paginationOffsetTop = carouselOffsetTop + pageHeight + 12;
+  const paginationOffsetTop =
+    carouselOffsetTop + pageHeight + REPORT_PAGINATION_GAP;
   const pageSizeStyle = useMemo<StyleProp<ViewStyle>>(
     () => ({ height: pageHeight }),
     [pageHeight],
@@ -320,9 +332,18 @@ function WeeklyReportSection({
     ...guidePages,
   ];
 
+  const updateCurrentPage = (page: number) => {
+    setCurrentPage((prevPage) => (prevPage === page ? prevPage : page));
+  };
+
   const onScroll = useAnimatedScrollHandler({
     onScroll: (event) => {
       scrollX.value = event.contentOffset.x;
+
+      const nextPage = Math.round(event.contentOffset.x / pagerWidth);
+      const boundedPage = Math.max(0, Math.min(nextPage, pages.length - 1));
+
+      runOnJS(updateCurrentPage)(boundedPage);
     },
   });
 
@@ -331,7 +352,7 @@ function WeeklyReportSection({
   ) => {
     const nextPage = Math.round(event.nativeEvent.contentOffset.x / pagerWidth);
 
-    setCurrentPage((prevPage) => (prevPage === nextPage ? prevPage : nextPage));
+    updateCurrentPage(nextPage);
   };
   const scrollToPage = (page: number) => {
     const targetPage = Math.max(0, Math.min(page, pages.length - 1));
@@ -597,46 +618,56 @@ function WeeklyReportCover({
   return (
     <ImageBackground
       source={REPORT_COVER_BACKGROUND_IMAGE}
-      className="overflow-hidden rounded-2xl px-6 pb-7 pt-7 shadow-sm"
+      className="overflow-hidden rounded-2xl shadow-sm"
       imageClassName="rounded-2xl"
       resizeMode="stretch"
       style={pageSizeStyle}
     >
-      <View className="items-center">
-        <Image
-          source={TEACHER_MASCOT_CARD_IMAGE}
-          resizeMode="contain"
-          style={COVER_MASCOT_CARD_STYLE}
-        />
-      </View>
-
-      <View className="mt-6">
-        <Text className="font-nanumExtraBold text-xl text-black/60">
-          {formatPeriod(report.periodStartDate, report.periodEndDate)}
-        </Text>
-        <View className="mt-4 h-28 w-full overflow-visible">
+      <ScrollView
+        className="flex-1"
+        contentContainerClassName="px-6 pt-7"
+        contentContainerStyle={COVER_SCROLL_CONTENT_STYLE}
+        showsVerticalScrollIndicator={false}
+      >
+        <View className="items-center">
           <Image
-            source={REPORT_COVER_HIGHLIGHT_IMAGE}
-            className="absolute"
+            source={TEACHER_MASCOT_CARD_IMAGE}
             resizeMode="contain"
-            style={COVER_TITLE_HIGHLIGHT_STYLE}
+            style={COVER_MASCOT_CARD_STYLE}
           />
-          <Text
-            className="absolute left-0 top-0 text-black"
-            style={COVER_TITLE_TEXT_STYLE}
-          >
-            이번 주{'\n'}성장노트
-          </Text>
         </View>
-      </View>
 
-      <View className="mt-7 flex-row gap-3">
-        <CoverStatItem value={`${report.totalChatSessions}회`} variant="chat" />
-        <CoverStatItem
-          value={formatReportDurationSeconds(report.totalChatDurationSeconds)}
-          variant="time"
-        />
-      </View>
+        <View className="mt-6">
+          <Text className="font-nanumExtraBold text-xl text-black/60">
+            {formatPeriod(report.periodStartDate, report.periodEndDate)}
+          </Text>
+          <View className="mt-4 h-28 w-full overflow-visible">
+            <Image
+              source={REPORT_COVER_HIGHLIGHT_IMAGE}
+              className="absolute"
+              resizeMode="contain"
+              style={COVER_TITLE_HIGHLIGHT_STYLE}
+            />
+            <Text
+              className="absolute left-0 top-0 text-black"
+              style={COVER_TITLE_TEXT_STYLE}
+            >
+              이번 주{'\n'}성장노트
+            </Text>
+          </View>
+        </View>
+
+        <View className="mt-7 flex-row gap-3">
+          <CoverStatItem
+            value={`${report.totalChatSessions}회`}
+            variant="chat"
+          />
+          <CoverStatItem
+            value={formatReportDurationSeconds(report.totalChatDurationSeconds)}
+            variant="time"
+          />
+        </View>
+      </ScrollView>
     </ImageBackground>
   );
 }
@@ -649,7 +680,10 @@ function CoverStatItem({
   variant: 'chat' | 'time';
 }) {
   return (
-    <View className="relative h-28 flex-1 overflow-visible">
+    <View
+      className="relative flex-1 overflow-visible"
+      style={COVER_STAT_CARD_STYLE}
+    >
       <Image
         source={COVER_STAT_IMAGE_BY_VARIANT[variant]}
         className="absolute h-full w-full"
@@ -809,11 +843,7 @@ function ReportContentSectionTitle({
 }) {
   return (
     <View className="flex-row items-center">
-      <Image
-        source={iconSource}
-        resizeMode="contain"
-        style={iconStyle}
-      />
+      <Image source={iconSource} resizeMode="contain" style={iconStyle} />
       <View className="flex-1">
         <Text className="text-left font-nanumExtraBold text-lg text-black">
           {title}
@@ -928,17 +958,18 @@ function ParentingGuideCard({ guide }: ParentingGuideCardProps) {
   const [expandedStep, setExpandedStep] = useState<number | null>(null);
   const isEducationGuide = guide.category === 'EDUCATION';
 
-  const solutionDescription =
-    isEducationGuide
-      ? '아이의 성장을 돕는 교육 방법을 추천해드려요'
-      : '상황에 맞는 대화 방법을 추천해드려요';
+  const solutionDescription = isEducationGuide
+    ? '아이의 성장을 돕는 교육 방법을 추천해드려요'
+    : '상황에 맞는 대화 방법을 추천해드려요';
   const solutionTitle = isEducationGuide ? '놀이 한 스푼' : '대화 한 스푼';
-  const solutionIcon =
-    isEducationGuide ? REPORT_TABLE_OF_TOY_IMAGE : REPORT_TABLE_OF_CONVERSATION_IMAGE;
-  const solutionIconStyle =
-    isEducationGuide ? TABLE_OF_TOY_ICON_STYLE : TABLE_OF_CONVERSATION_ICON_STYLE;
+  const solutionIcon = isEducationGuide
+    ? REPORT_TABLE_OF_TOY_IMAGE
+    : REPORT_TABLE_OF_CONVERSATION_IMAGE;
+  const solutionIconStyle = isEducationGuide
+    ? TABLE_OF_TOY_ICON_STYLE
+    : TABLE_OF_CONVERSATION_ICON_STYLE;
   const guideTone = isEducationGuide
-      ? {
+    ? {
         dotColor: '#A78BFA',
         iconColor: '#8B6ED8',
         observationBackgroundColor: '#F3ECFF',
@@ -960,10 +991,7 @@ function ParentingGuideCard({ guide }: ParentingGuideCardProps) {
   };
 
   return (
-    <View
-      className="rounded-3xl bg-white p-5"
-      style={guideTone.shadowStyle}
-    >
+    <View className="rounded-3xl bg-white p-5" style={guideTone.shadowStyle}>
       <View className="mb-5 flex-row items-center">
         <Image
           source={solutionIcon}
@@ -977,8 +1005,7 @@ function ParentingGuideCard({ guide }: ParentingGuideCardProps) {
           <Text className="mt-1 font-nanumBold text-xs text-black/45">
             {solutionDescription}
           </Text>
-      </View>
-
+        </View>
       </View>
 
       {content.observation ? (
@@ -1121,7 +1148,10 @@ function GuideObservationLines({
 function GuideToggleIcon({ expanded }: { expanded: boolean }) {
   return (
     <Svg width={18} height={18} viewBox="0 0 18 18">
-      <Path d={expanded ? 'M4 11.5 9 6l5 5.5Z' : 'M4 6.5 9 12l5-5.5Z'} fill="#9CA3AF" />
+      <Path
+        d={expanded ? 'M4 11.5 9 6l5 5.5Z' : 'M4 6.5 9 12l5-5.5Z'}
+        fill="#9CA3AF"
+      />
     </Svg>
   );
 }
@@ -1264,7 +1294,7 @@ function DevelopmentBars({ report }: DevelopmentBarsProps) {
               <Text className="mb-1 ml-1 font-nanumExtraBold text-xl text-button-blue">
                 개
               </Text>
-              <Text className="mb-1 mx-3 font-nanumExtraBold text-2xl text-black/25">
+              <Text className="mx-3 mb-1 font-nanumExtraBold text-2xl text-black/25">
                 /
               </Text>
               <Text className="mb-0.5 font-nanumExtraBold text-3xl text-black/55">
@@ -1433,9 +1463,7 @@ function DevelopmentLanguageMetricPane({
             hitSlop={6}
             onPress={() => setShowDescription(true)}
           >
-            <Text className="font-nanumExtraBold text-xs text-black/45">
-              ?
-            </Text>
+            <Text className="font-nanumExtraBold text-xs text-black/45">?</Text>
           </Pressable>
         </View>
       </View>
@@ -1588,6 +1616,7 @@ function DevelopmentSummaryCard({ lines }: { lines: string[] }) {
           </Text>
         </View>
       ))}
+      <View className="h-10" />
     </View>
   );
 }
