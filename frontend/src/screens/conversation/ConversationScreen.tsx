@@ -70,8 +70,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
   const [isAwaitingAiResponse, setIsAwaitingAiResponse] = useState(false);
   const [isHistoryVisible, setIsHistoryVisible] = useState(false);
   const [isControlsLocked, setIsControlsLocked] = useState(true);
-  const [isPinVerifyModalVisible, setIsPinVerifyModalVisible] =
-    useState(false);
+  const [isPinVerifyModalVisible, setIsPinVerifyModalVisible] = useState(false);
   const [isVoiceMonitoringEnabled, setIsVoiceMonitoringEnabled] =
     useState(true);
   const [pin, setPin] = useState('');
@@ -83,8 +82,9 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
   const [bubbleTarget, setBubbleTarget] = useState<BubbleTarget | null>(null);
   const [poppedBubbleId, setPoppedBubbleId] = useState<number | null>(null);
   const [isBubbleModeEnabled, setIsBubbleModeEnabled] = useState(false);
-  const [bubblePopReactionDirection, setBubblePopReactionDirection] =
-    useState<-1 | 1>(1);
+  const [bubblePopReactionDirection, setBubblePopReactionDirection] = useState<
+    -1 | 1
+  >(1);
   const [bubblePopReactionKey, setBubblePopReactionKey] = useState(0);
   const [isBubblePopReacting, setIsBubblePopReacting] = useState(false);
   const [isAtEngagedPosition, setIsAtEngagedPosition] = useState(false);
@@ -177,7 +177,8 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
       : isSpeechActive
         ? 'listening'
         : 'free';
-  const isThinking = (isSendingVoice || isAwaitingAiResponse) && !isCharacterSpeaking;
+  const isThinking =
+    (isSendingVoice || isAwaitingAiResponse) && !isCharacterSpeaking;
   const activeBubbleTarget =
     characterFocusMode === 'free' && !isBubblePopReacting
       ? bubbleTarget?.point
@@ -201,11 +202,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
       return bubbleTarget.id;
     });
   }, [bubbleTarget]);
-  const {
-    characterMotionStyle,
-    handleStageLayout,
-    stageSize,
-  } =
+  const { characterMotionStyle, handleStageLayout, stageSize } =
     useCharacterStageMotion({
       characterSize: 224,
       focusMode: characterFocusMode,
@@ -589,9 +586,9 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
         stopMonitoring({ commitPendingSpeech: false }).catch(() => undefined);
       }
 
-        await queryClient.invalidateQueries({
-          queryKey: ['recentCharacter', profileId],
-        });
+      await queryClient.invalidateQueries({
+        queryKey: ['recentCharacter', profileId],
+      });
 
       setIsCharacterSpeaking(false);
       stopConversationTts().catch(() => undefined);
@@ -649,7 +646,10 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
         </View>
       ) : null}
 
-      <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} pointerEvents="box-none">
+      <View
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
+        pointerEvents="box-none"
+      >
         {/* 캐릭터 이동 범위 경계선 (확인 때만 주석 해제해서 확인) */}
         {/* <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
           <View style={{
@@ -681,7 +681,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
           </View>
         </View> */}
         {/* 여기까지가 임시 경계선 */}
-        
+
         <BubblePlayground
           enabled={isBubbleModeEnabled}
           fieldTopRatio={DEFAULT_FIELD_TOP_RATIO}
@@ -705,7 +705,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
           />
         </Animated.View>
       </View>
-      
+
       {/* 레이아웃 공간 확보를 위한 투명 flex-1 뷰 */}
       <View className="flex-1" pointerEvents="none" />
 
@@ -741,8 +741,6 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
           </View>
         </Pressable>
 
-
-
         <Pressable
           accessibilityLabel={isMonitoring ? '음소거' : '녹음 시작'}
           accessibilityRole="button"
@@ -756,9 +754,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
             className="h-28 w-28"
             resizeMode="contain"
             source={
-              isMonitoring && !isVoiceButtonDisabled
-                ? MIC_ICON
-                : MIC_MUTE_ICON
+              isMonitoring && !isVoiceButtonDisabled ? MIC_ICON : MIC_MUTE_ICON
             }
           />
         </Pressable>
@@ -833,7 +829,6 @@ function getEndConversationErrorMessage(error: unknown) {
   return '대화 세션 종료에 실패했습니다.';
 }
 
-
 function ConversationHistoryModal({
   errorMessage,
   hasNextPage,
@@ -860,6 +855,8 @@ function ConversationHistoryModal({
       onLoadMore();
     }
   }
+  const shouldCenterEmptyState =
+    !isLoading && !errorMessage && messages.length === 0;
 
   return (
     <Modal
@@ -871,21 +868,21 @@ function ConversationHistoryModal({
       <View className="flex-1 bg-black/45 px-5 py-10">
         <View className="flex-1 rounded-2xl bg-white px-4 py-4">
           <View className="mb-4 flex-row items-center justify-between">
-            <Text className="p-3 font-extrabold text-2xl text-black">
-              지난 채팅
-            </Text>
+            <Text className="p-3 font-cafe text-2xl text-black">지난 대화</Text>
             <Pressable
               accessibilityRole="button"
-              className="rounded-xl bg-black px-4 py-2"
+              className="h-9 w-9 items-center justify-center rounded-full bg-background-base"
               onPress={onClose}
             >
-              <Text className="font-extrabold text-sm text-white">닫기</Text>
+              <Text className="font-cafe text-xl text-black/50">×</Text>
             </Pressable>
           </View>
 
           <ScrollView
             className="rounded-2xl bg-background-base p-4"
-            contentContainerClassName="gap-3 pb-3"
+            contentContainerClassName={`gap-3 pb-3 ${
+              shouldCenterEmptyState ? 'flex-grow justify-center' : ''
+            }`}
             onScroll={handleHistoryScroll}
             scrollEventThrottle={80}
           >
@@ -896,7 +893,7 @@ function ConversationHistoryModal({
             ) : errorMessage ? (
               <HistoryStateText isError text={errorMessage} />
             ) : messages.length === 0 ? (
-              <HistoryStateText text="아직 대화 기록이 없어요." />
+              <HistoryStateText text="아직 대화 기록이 없어요" />
             ) : (
               messages.map((message) => (
                 <View
@@ -928,9 +925,9 @@ function HistoryStateText({
   text: string;
 }) {
   return (
-    <View className="rounded-2xl bg-white px-5 py-8">
+    <View className="rounded-2xl px-5">
       <Text
-        className={`text-center font-bold text-lg ${
+        className={`text-center font-cafe text-base ${
           isError ? 'text-error' : 'text-black/45'
         }`}
       >
