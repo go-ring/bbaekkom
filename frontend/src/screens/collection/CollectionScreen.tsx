@@ -10,7 +10,6 @@ import { getCharacters } from '../../api/character/getCharacters';
 import { getHiddenPrompts } from '../../api/character/getHiddenPrompts';
 import { updateCharacterName } from '../../api/character/updateCharacterName';
 import { updateHiddenPrompt } from '../../api/character/updateHiddenPrompt';
-import { startConversation } from '../../api/conversation/startConversation';
 import CharacterDeleteConfirmModal from '../../components/collection/CharacterDeleteConfirmModal';
 import CharacterInventoryScreen from '../../components/collection/CharacterInventoryScreen';
 import CharacterNameSetupModal from '../../components/collection/CharacterNameSetupModal';
@@ -20,8 +19,11 @@ import TimerModal from '../../components/collection/TimerModal';
 import ConversationLoadingScreen from '../../components/conversation/ConversationLoadingScreen';
 import { useSelectedProfile } from '../../hooks/profile/useSelectedProfile';
 import { useVerifyPin } from '../../hooks/mypage/useVerifyPin';
-import { useConversationStore } from '../../store/useConversationStore';
-import type { CharacterSummary, HiddenPrompt } from '../../types/character';
+import type {
+  CharacterDetail,
+  CharacterSummary,
+  HiddenPrompt,
+} from '../../types/character';
 import type { ScreenName } from '../../types/navigation';
 import {
   findSelectedCharacter,
@@ -33,8 +35,12 @@ import {
 const DEFAULT_TIMER_MINUTES = 15;
 const HIDDEN_PROMPT_LIMIT = 10;
 const HIDDEN_PROMPT_MAX_LENGTH = 300;
-const CONVERSATION_LOADING_MIN_MS = 3000;
 type CollectionViewMode = 'plaza' | 'inventory';
+type ConversationStartRequest = {
+  character: CharacterDetail;
+  profileId: number;
+  requestedTimerMinutes: number;
+};
 
 function CharacterCollectionScreen({
   navigate,
@@ -42,9 +48,6 @@ function CharacterCollectionScreen({
   navigate: (screen: ScreenName) => void;
 }) {
   const queryClient = useQueryClient();
-  const setConversation = useConversationStore(
-    (state) => state.setConversation,
-  );
   const [viewMode, setViewMode] = useState<CollectionViewMode>('plaza');
   const [selectedCharacterId, setSelectedCharacterId] = useState<number | null>(
     null,
@@ -70,9 +73,8 @@ function CharacterCollectionScreen({
   const [characterNameErrorMessage, setCharacterNameErrorMessage] =
     useState('');
   const [timerMinutes, setTimerMinutes] = useState(DEFAULT_TIMER_MINUTES);
-  const [conversationLoadingCharacter, setConversationLoadingCharacter] =
-    useState<CharacterSummary | null>(null);
-  const conversationLoadingStartedAtRef = useRef(0);
+  const [conversationStartRequest, setConversationStartRequest] =
+    useState<ConversationStartRequest | null>(null);
   const selectedProfileQuery = useSelectedProfile();
   const selectedProfileId = selectedProfileQuery.selectedProfileId;
   const verifyPinMutation = useVerifyPin();
@@ -237,41 +239,6 @@ function CharacterCollectionScreen({
     selectedCharacterQuery.data ??
     selectedCharacterSummary ??
     findSelectedCharacter(selectedCharacterId, characters);
-
-  const startConversationMutation = useMutation({
-    mutationFn: () => {
-      if (!selectedProfileId || !selectedCharacterQuery.data) {
-        throw new Error('대화를 시작할 캐릭터 정보가 없습니다.');
-      }
-
-      conversationLoadingStartedAtRef.current = Date.now();
-      setConversationLoadingCharacter(selectedCharacterQuery.data);
-      return startConversation(selectedProfileId, {
-        characterId: selectedCharacterQuery.data.characterId,
-        requestedTimerMinutes: timerMinutes,
-      });
-    },
-    onSuccess: async (data) => {
-      if (!selectedProfileId || !selectedCharacterQuery.data) {
-        return;
-      }
-
-      setConversation(
-        selectedProfileId,
-        data.chatSessionId,
-        data.character ?? selectedCharacterQuery.data,
-      );
-      resetSelectedCharacter();
-      await waitForMinimumConversationLoading(
-        conversationLoadingStartedAtRef.current,
-      );
-      setConversationLoadingCharacter(null);
-      navigate('Conversation');
-    },
-    onError: () => {
-      setConversationLoadingCharacter(null);
-    },
-  });
 
   useEffect(() => {
     if (!selectedCharacterQuery.data) {
@@ -465,10 +432,32 @@ function CharacterCollectionScreen({
     });
   };
 
-  if (startConversationMutation.isPending) {
+  const startConversationFromInventory = () => {
+    if (!selectedProfileId || !selectedCharacterQuery.data) {
+      return;
+    }
+
+    setConversationStartRequest({
+      character: selectedCharacterQuery.data,
+      profileId: selectedProfileId,
+      requestedTimerMinutes: timerMinutes,
+    });
+  };
+
+  const completeConversationStart = () => {
+    resetSelectedCharacter();
+    setConversationStartRequest(null);
+    navigate('Conversation');
+  };
+
+  if (conversationStartRequest) {
     return (
       <ConversationLoadingScreen
-        character={conversationLoadingCharacter ?? selectedCharacter}
+        character={conversationStartRequest.character}
+        onCancel={() => setConversationStartRequest(null)}
+        onReady={completeConversationStart}
+        profileId={conversationStartRequest.profileId}
+        requestedTimerMinutes={conversationStartRequest.requestedTimerMinutes}
       />
     );
   }
@@ -506,7 +495,7 @@ function CharacterCollectionScreen({
             updateHiddenPromptMutation.isPending
           }
           isParentMode={isInventoryParentMode}
-          isStartingConversation={startConversationMutation.isPending}
+          isStartingConversation={conversationStartRequest !== null}
           onBackToCharacterPress={() => {
             setIsInventoryParentMode(false);
             closePromptEditor();
@@ -519,7 +508,7 @@ function CharacterCollectionScreen({
           onNewPromptPress={() => openPromptEditor()}
           onParentModePress={openParentMode}
           onSavePrompt={savePrompt}
-          onStartConversationPress={() => startConversationMutation.mutate()}
+          onStartConversationPress={startConversationFromInventory}
           onTimerPress={() => setIsTimerModalVisible(true)}
           profileName={profileName}
           promptActionErrorMessage={promptActionErrorMessage}
@@ -589,15 +578,6 @@ function CharacterCollectionScreen({
       />
     </View>
   );
-}
-
-function waitForMinimumConversationLoading(startedAt: number) {
-  const elapsedMs = Date.now() - startedAt;
-  const remainingMs = Math.max(0, CONVERSATION_LOADING_MIN_MS - elapsedMs);
-
-  return new Promise<void>((resolve) => {
-    setTimeout(resolve, remainingMs);
-  });
 }
 
 export default CharacterCollectionScreen;

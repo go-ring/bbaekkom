@@ -383,10 +383,13 @@ export function useVADRecorder(): VADRecorderState {
     const hasPermission = await voiceProcessor.hasRecordAudioPermission();
 
     if (!hasPermission) {
+      const permissionErrorMessage =
+        '마이크 권한이 필요해요. 설정에서 마이크 권한을 허용해 주세요.';
+
       if (isMountedRef.current) {
-        setError('마이크 권한이 필요해요. 설정에서 마이크 권한을 허용해 주세요.');
+        setError(permissionErrorMessage);
       }
-      return;
+      throw new Error(permissionErrorMessage);
     }
 
     clearPreRoll();
@@ -425,9 +428,11 @@ export function useVADRecorder(): VADRecorderState {
       isMonitoringRef.current = false;
       removeListeners();
 
+      const errorMessage = getErrorMessage(startError);
       if (isMountedRef.current) {
-        setError(getErrorMessage(startError));
+        setError(errorMessage);
       }
+      throw new Error(errorMessage);
     }
   }, [
     clearPreRoll,

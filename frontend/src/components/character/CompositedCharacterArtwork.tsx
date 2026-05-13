@@ -30,6 +30,9 @@ type CompositedCharacterArtworkProps = {
   facePosition?: CharacterFacePosition | null;
   size: number;
   isThinking?: boolean;
+  animateFaceAssembly?: boolean;
+  faceAssemblyTriggerKey?: number;
+  hideFaceUntilAssembly?: boolean;
 };
 
 function CompositedCharacterArtwork({
@@ -39,10 +42,24 @@ function CompositedCharacterArtwork({
   facePosition,
   size,
   isThinking = false,
+  animateFaceAssembly = false,
+  faceAssemblyTriggerKey = 0,
+  hideFaceUntilAssembly = false,
 }: CompositedCharacterArtworkProps) {
   const blinkScaleY = useRef(new Animated.Value(1)).current;
   const blinkAnimRef = useRef<Animated.CompositeAnimation | null>(null);
   const faceOffsetY = useRef(new Animated.Value(0)).current;
+  const facePartAssemblyValues = useRef(
+    PARTS.reduce(
+      (accumulator, partName) => {
+        accumulator[partName] = new Animated.Value(
+          animateFaceAssembly || hideFaceUntilAssembly ? 0 : 1,
+        );
+        return accumulator;
+      },
+      {} as Record<CharacterFacePartKey, Animated.Value>,
+    ),
+  ).current;
 
   useEffect(() => {
     let canceled = false;
@@ -119,6 +136,43 @@ function CompositedCharacterArtwork({
     };
   }, [isThinking, blinkScaleY, faceOffsetY, size]);
 
+  useEffect(() => {
+    if (!animateFaceAssembly || faceAssemblyTriggerKey <= 0) {
+      return;
+    }
+
+    PARTS.forEach((partName) => {
+      facePartAssemblyValues[partName].setValue(0);
+    });
+
+    Animated.stagger(
+      120,
+      PARTS.map((partName) =>
+        Animated.spring(facePartAssemblyValues[partName], {
+          toValue: 1,
+          friction: 5,
+          tension: 120,
+          useNativeDriver: true,
+        }),
+      ),
+    ).start();
+  }, [animateFaceAssembly, faceAssemblyTriggerKey, facePartAssemblyValues]);
+
+  useEffect(() => {
+    if (animateFaceAssembly || faceAssemblyTriggerKey > 0) {
+      return;
+    }
+
+    PARTS.forEach((partName) => {
+      facePartAssemblyValues[partName].setValue(hideFaceUntilAssembly ? 0 : 1);
+    });
+  }, [
+    animateFaceAssembly,
+    faceAssemblyTriggerKey,
+    facePartAssemblyValues,
+    hideFaceUntilAssembly,
+  ]);
+
   if (!baseImageUrl) {
     return <CupCharacter />;
   }
@@ -163,21 +217,38 @@ function CompositedCharacterArtwork({
             const top = target.centerY * size - anchorY * renderedHeight;
             const rotation = target.rotation ?? metadata.rotation ?? 0;
             const isEye = partName === 'leftEye' || partName === 'rightEye';
-            const PartImage = isEye ? Animated.Image : Image;
+            const assemblyValue = facePartAssemblyValues[partName];
+            const assemblyTranslateY = assemblyValue.interpolate({
+              inputRange: [0, 1],
+              outputRange: [-size * 0.34, 0],
+            });
+            const assemblyTranslateX = assemblyValue.interpolate({
+              inputRange: [0, 1],
+              outputRange: [partName === 'leftEye' || partName === 'nose' ? -size * 0.18 : size * 0.18, 0],
+            });
+            const assemblyScale = assemblyValue.interpolate({
+              inputRange: [0, 0.72, 1],
+              outputRange: [0.35, 1.16, 1],
+            });
 
             return (
-              <PartImage
+              <Animated.Image
                 key={partName}
                 resizeMode="stretch"
                 source={{ uri: imageUrl }}
                 style={{
                   height: renderedHeight,
                   left,
+                  opacity: assemblyValue,
                   position: 'absolute',
                   top,
-                  transform: isEye
-                    ? [{ rotate: `${rotation}deg` }, { scaleY: blinkScaleY }]
-                    : [{ rotate: `${rotation}deg` }],
+                  transform: [
+                    { translateX: assemblyTranslateX },
+                    { translateY: assemblyTranslateY },
+                    { rotate: `${rotation}deg` },
+                    { scale: assemblyScale },
+                    ...(isEye ? [{ scaleY: blinkScaleY }] : []),
+                  ],
                   width: renderedWidth,
                 }}
               />
