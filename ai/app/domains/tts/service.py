@@ -2,8 +2,10 @@ import asyncio
 import base64
 import json
 import logging
+import time
 from functools import lru_cache
 
+from google.api_core import exceptions as google_exceptions
 from google.api_core.client_options import ClientOptions
 from google.cloud import texttospeech
 from google.oauth2 import service_account
@@ -22,6 +24,9 @@ logger = logging.getLogger(__name__)
 
 MAX_TTS_PROMPT_BYTES = 4000
 MAX_TTS_TOTAL_BYTES = 8000
+TTS_RATE_LIMIT_STATUS = 429
+TTS_MAX_RETRIES = 2
+TTS_RETRY_INITIAL_DELAY_SECONDS = 0.8
 
 
 async def synthesize_speech(request: TtsSynthesizeRequest) -> TtsSynthesizeResponse:
@@ -68,6 +73,42 @@ async def synthesize_speech(request: TtsSynthesizeRequest) -> TtsSynthesizeRespo
 
 
 def _generate_tts_audio(text: str, voice_name: str, style_prompt: str) -> str:
+    max_attempts = TTS_MAX_RETRIES + 1
+    for attempt in range(1, max_attempts + 1):
+        try:
+            return _request_tts_audio(text=text, voice_name=voice_name, style_prompt=style_prompt)
+        except Exception as exc:
+            if not _is_retryable_tts_exception(exc):
+                raise
+            if attempt >= max_attempts:
+                logger.warning(
+                    "Cloud TTS rate limit exhausted - attempts=%s voice=%s detail=%s",
+                    attempt,
+                    voice_name,
+                    str(exc),
+                )
+                raise TTSProviderException(
+                    message="TTS 제공자 요청 한도를 초과했습니다. 잠시 후 다시 시도해주세요.",
+                    data={
+                        "detail": str(exc),
+                        "provider_status": TTS_RATE_LIMIT_STATUS,
+                        "retryable": True,
+                        "attempts": attempt,
+                    },
+                ) from exc
+
+            delay_seconds = _calculate_retry_delay_seconds(attempt)
+            logger.warning(
+                "Cloud TTS rate limit detected. Retrying - attempt=%s nextAttempt=%s delaySeconds=%.2f voice=%s",
+                attempt,
+                attempt + 1,
+                delay_seconds,
+                voice_name,
+            )
+            time.sleep(delay_seconds)
+
+
+def _request_tts_audio(text: str, voice_name: str, style_prompt: str) -> str:
     client = _build_text_to_speech_client()
     synthesis_input = texttospeech.SynthesisInput(text=text, prompt=style_prompt)
     voice = texttospeech.VoiceSelectionParams(
@@ -90,6 +131,24 @@ def _generate_tts_audio(text: str, voice_name: str, style_prompt: str) -> str:
         raise TTSProviderException(message="Cloud TTS 응답 음성 데이터가 비어 있습니다.")
 
     return base64.b64encode(response.audio_content).decode("utf-8")
+
+
+def _is_retryable_tts_exception(exc: Exception) -> bool:
+    if isinstance(exc, google_exceptions.ResourceExhausted):
+        return True
+
+    status_code = getattr(exc, "code", None)
+    if callable(status_code):
+        status_code = status_code()
+    if status_code == TTS_RATE_LIMIT_STATUS:
+        return True
+
+    message = str(exc).lower()
+    return "429" in message or "resource exhausted" in message
+
+
+def _calculate_retry_delay_seconds(attempt: int) -> float:
+    return TTS_RETRY_INITIAL_DELAY_SECONDS * (2 ** (attempt - 1))
 
 
 @lru_cache(maxsize=1)
