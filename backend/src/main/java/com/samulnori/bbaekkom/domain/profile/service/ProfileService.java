@@ -11,6 +11,7 @@ import com.samulnori.bbaekkom.domain.profile.dto.response.ProfileResponse;
 import com.samulnori.bbaekkom.domain.profile.dto.response.SelectProfileResponse;
 import com.samulnori.bbaekkom.domain.profile.entity.Profile;
 import com.samulnori.bbaekkom.domain.profile.repository.ProfileRepository;
+import com.samulnori.bbaekkom.domain.report.service.DefaultWeeklyReportCreateService;
 import com.samulnori.bbaekkom.domain.user.entity.User;
 import com.samulnori.bbaekkom.domain.user.repository.UserRepository;
 import java.util.List;
@@ -30,6 +31,7 @@ public class ProfileService {
     private final UserRepository userRepository;
     private final OwnershipValidator ownershipValidator;
     private final DefaultCharacterCreateService defaultCharacterCreateService;
+    private final DefaultWeeklyReportCreateService defaultWeeklyReportCreateService;
 
     /**
      * 특정 유저의 모든 프로필 목록을 조회합니다.
@@ -63,6 +65,7 @@ public class ProfileService {
 
         Profile savedProfile = profileRepository.save(profile);
         defaultCharacterCreateService.createDefaultCharacters(savedProfile);
+        defaultWeeklyReportCreateService.createInitialWeeklyReport(savedProfile);
         return CreateProfileResponse.from(savedProfile);
     }
 
