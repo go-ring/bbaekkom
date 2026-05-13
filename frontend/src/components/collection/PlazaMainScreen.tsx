@@ -1,9 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, View, useWindowDimensions } from 'react-native';
+import {
+  ImageBackground,
+  Pressable,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 
 import { usePlazaCrowdController } from '../../hooks/collection/usePlazaCrowdController';
 
-import SkeletonImageBackground from '../common/SkeletonImageBackground';
+import LoadingIndicator from '../common/LoadingIndicator';
 import { usePlazaSpeechBubbleCycle } from '../../hooks/collection/usePlazaSpeechBubbleCycle';
 import type { CharacterSummary } from '../../types/character';
 import CharacterStateCard from './CharacterStateCard';
@@ -33,6 +38,7 @@ function PlazaMainScreen({
     [characters],
   );
   const [visibleCharacterCount, setVisibleCharacterCount] = useState(0);
+  const [isBackgroundLoaded, setIsBackgroundLoaded] = useState(false);
   const visiblePlazaCharacters = useMemo(
     () => plazaCharacters.slice(0, visibleCharacterCount),
     [plazaCharacters, visibleCharacterCount],
@@ -78,12 +84,19 @@ function PlazaMainScreen({
   }, [isError, isLoading, plazaCharacters]);
 
   return (
-    <SkeletonImageBackground
+    <ImageBackground
       className="flex-1"
-      placeholder={<PlazaBackgroundSkeleton />}
+      onLoadEnd={() => setIsBackgroundLoaded(true)}
+      onLoadStart={() => setIsBackgroundLoaded(false)}
       resizeMode="cover"
       source={plazaBackground}
     >
+      {!isBackgroundLoaded && !isLoading ? (
+        <LoadingIndicator
+          className="absolute inset-0 bg-background-base"
+          label="광장 화면을 불러오는 중이에요."
+        />
+      ) : null}
       <View className="flex-1 px-6 pt-12">
         <Pressable
           accessible={false}
@@ -101,14 +114,11 @@ function PlazaMainScreen({
             onPlazaPress={() => {}}
           />
         </View>
-
         {isLoading ? (
-          <View className="mt-44">
-            <CharacterStateCard
-              description="광장에 친구들을 부르고 있어요."
-              title="친구들을 찾는 중이에요"
-            />
-          </View>
+          <LoadingIndicator
+            className="mt-44"
+            label="광장 친구들을 불러오는 중이에요."
+          />
         ) : isError ? (
           <View className="mt-44">
             <CharacterStateCard
@@ -142,20 +152,7 @@ function PlazaMainScreen({
           ))
         ) : null}
       </View>
-    </SkeletonImageBackground>
-  );
-}
-
-function PlazaBackgroundSkeleton() {
-  return (
-    <View className="flex-1 bg-[#DDF6C8]">
-      <View className="absolute left-0 right-0 top-0 h-[44%] bg-[#BFE9FF]" />
-      <View className="absolute -left-16 top-[34%] h-48 w-48 rounded-full bg-[#7CCB6D]/50" />
-      <View className="absolute -right-14 top-[38%] h-56 w-56 rounded-full bg-[#87D978]/55" />
-      <View className="absolute bottom-0 left-0 right-0 h-[50%] bg-[#9BDD78]" />
-      <View className="absolute bottom-[25%] left-[12%] h-12 w-28 rounded-full bg-white/45" />
-      <View className="absolute bottom-[18%] right-[18%] h-10 w-24 rounded-full bg-white/35" />
-    </View>
+    </ImageBackground>
   );
 }
 

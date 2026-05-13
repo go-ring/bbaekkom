@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { ImageBackground, Pressable, Text, View } from 'react-native';
 import {
   GoogleSignin,
   isErrorWithCode,
@@ -16,7 +16,7 @@ import GoogleLogo from '../../assets/icons/auth/google.svg';
 import KakaoLogo from '../../assets/icons/auth/kakao.svg';
 import NewUserNotificationModal from '../../components/auth/NewUserNotificationModal';
 import NewUserPinSetupModal from '../../components/auth/NewUserPinSetupModal';
-import SkeletonImageBackground from '../../components/common/SkeletonImageBackground';
+import LoadingIndicator from '../../components/common/LoadingIndicator';
 import { saveRefreshToken } from '../../services/authTokenStorage';
 import { useAuthStore } from '../../store/useAuthStore';
 import type { ScreenName } from '../../types/navigation';
@@ -32,8 +32,8 @@ type NewUserStep = 'none' | 'notification' | 'pin';
 export default function LoginScreen({
   noticeMessage = '',
   onLogin,
-  navigate,
 }: LoginScreenProps) {
+  const [isBackgroundLoaded, setIsBackgroundLoaded] = useState(false);
   const [isKakaoLoading, setIsKakaoLoading] = useState(false);
   const [kakaoLoginError, setKakaoLoginError] = useState('');
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
@@ -252,12 +252,19 @@ export default function LoginScreen({
   };
 
   return (
-    <SkeletonImageBackground
+    <ImageBackground
       source={require('../../assets/images/webp/auth/loginImage.webp')}
       className="flex-1 bg-background-base"
-      placeholder={<LoginBackgroundSkeleton />}
+      onLoadEnd={() => setIsBackgroundLoaded(true)}
+      onLoadStart={() => setIsBackgroundLoaded(false)}
       resizeMode="cover"
     >
+      {!isBackgroundLoaded ? (
+        <LoadingIndicator
+          className="absolute inset-0 bg-background-base"
+          label="로그인 화면을 불러오는 중이에요."
+        />
+      ) : null}
       <View className="flex-1 justify-end">
         <View className="w-full gap-4 p-8">
           {noticeMessage ? (
@@ -311,19 +318,7 @@ export default function LoginScreen({
         onSubmit={handleSubmitPin}
         visible={newUserStep === 'pin'}
       />
-    </SkeletonImageBackground>
-  );
-}
-
-function LoginBackgroundSkeleton() {
-  return (
-    <View className="flex-1 bg-[#FEFBEC]">
-      <View className="absolute -left-16 top-20 h-56 w-56 rounded-full bg-[#FEDA33]/35" />
-      <View className="absolute -right-20 top-44 h-64 w-64 rounded-full bg-[#CFF8FF]/65" />
-      <View className="absolute bottom-0 left-0 right-0 h-[42%] rounded-t-[44px] bg-[#FEDA33]/25" />
-      <View className="absolute bottom-28 left-10 h-24 w-40 rounded-full bg-white/55" />
-      <View className="absolute bottom-52 right-8 h-20 w-32 rounded-full bg-white/45" />
-    </View>
+    </ImageBackground>
   );
 }
 

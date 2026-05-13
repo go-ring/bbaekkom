@@ -35,6 +35,7 @@ import BubblePlayground, {
   type BubbleTarget,
 } from '../../components/conversation/BubblePlayground';
 import ConversationStage from '../../components/conversation/ConversationStage';
+import { ChatMessagesLoadingSkeleton } from '../../components/report/ReportLoadingSkeleton';
 import useCharacterStageMotion, {
   DEFAULT_FIELD_TOP_RATIO,
   DEFAULT_FIELD_BOTTOM_RATIO,
@@ -883,14 +884,10 @@ function ConversationHistoryModal({
             onScroll={handleHistoryScroll}
             scrollEventThrottle={80}
           >
-            {isFetchingNextPage ? (
-              <Text className="self-center rounded-xl bg-white px-5 py-3 font-extrabold text-sm text-black">
-                이전 기록을 불러오는 중...
-              </Text>
-            ) : null}
+            {isFetchingNextPage ? <ChatMessagesLoadingSkeleton /> : null}
 
             {isLoading ? (
-              <HistoryStateText text="대화 기록을 불러오는 중이에요." />
+              <ChatMessagesLoadingSkeleton />
             ) : errorMessage ? (
               <HistoryStateText isError text={errorMessage} />
             ) : messages.length === 0 ? (

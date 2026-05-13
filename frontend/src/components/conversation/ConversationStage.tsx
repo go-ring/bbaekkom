@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
-import { useMemo } from 'react';
-import { type LayoutChangeEvent, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { ImageBackground, type LayoutChangeEvent } from 'react-native';
 
-import SkeletonImageBackground from '../common/SkeletonImageBackground';
+import LoadingIndicator from '../common/LoadingIndicator';
 
 const DAY_START_HOUR = 6;
 const NIGHT_START_HOUR = 18;
@@ -16,22 +16,30 @@ type ConversationStageProps = {
 
 function ConversationStage({ children, onLayout }: ConversationStageProps) {
   const stage = useMemo(() => getConversationStageBackground(), []);
+  const [isBackgroundLoaded, setIsBackgroundLoaded] = useState(false);
 
   return (
-    <SkeletonImageBackground
+    <ImageBackground
       className="flex-1 px-6 py-8"
       onLayout={onLayout}
-      placeholder={<ConversationBackgroundSkeleton tone={stage.tone} />}
+      onLoadEnd={() => setIsBackgroundLoaded(true)}
+      onLoadStart={() => setIsBackgroundLoaded(false)}
       resizeMode="cover"
       source={stage.source}
     >
+      {!isBackgroundLoaded ? (
+        <LoadingIndicator
+          className="absolute inset-0 bg-background-base"
+          label="대화 화면을 불러오는 중이에요."
+        />
+      ) : null}
       {children}
-    </SkeletonImageBackground>
+    </ImageBackground>
   );
 }
 
 function getConversationStageBackground(date = new Date()) {
-  const period = getConversationStagePeriod(date);
+  getConversationStagePeriod(date);
 
   // if (period === 'night') {
   // return { source: NIGHT_BACKGROUND, tone: 'night' as const };
@@ -42,34 +50,6 @@ function getConversationStageBackground(date = new Date()) {
   // }
 
   return { source: HOUSE_BACKGROUND, tone: 'day' as const };
-}
-
-function ConversationBackgroundSkeleton({
-  tone,
-}: {
-  tone: 'day' | 'morning' | 'night';
-}) {
-  const isNight = tone === 'night';
-  const skyClassName = isNight ? 'bg-[#5C69A8]' : 'bg-[#BFE7FF]';
-  const groundClassName = isNight ? 'bg-[#4F8E67]' : 'bg-[#9DDA72]';
-  const horizonClassName = isNight ? 'bg-[#7183C8]/60' : 'bg-white/55';
-
-  return (
-    <View className={`flex-1 ${skyClassName}`}>
-      <View className={`absolute left-0 right-0 top-[36%] h-20 ${horizonClassName}`} />
-      <View className={`absolute bottom-0 left-0 right-0 h-[52%] ${groundClassName}`} />
-      <View className="absolute bottom-[31%] left-8 h-12 w-28 rounded-full bg-white/35" />
-      <View className="absolute bottom-[22%] right-10 h-10 w-24 rounded-full bg-white/25" />
-      {isNight ? (
-        <>
-          <View className="absolute right-12 top-16 h-16 w-16 rounded-full bg-[#FFF4B8]/80" />
-          <View className="absolute right-7 top-12 h-16 w-16 rounded-full bg-[#5C69A8]" />
-        </>
-      ) : (
-        <View className="absolute right-10 top-14 h-20 w-20 rounded-full bg-[#FEDA33]/75" />
-      )}
-    </View>
-  );
 }
 
 function getConversationStagePeriod(date = new Date()) {

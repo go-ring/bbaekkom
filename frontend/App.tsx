@@ -472,7 +472,7 @@ function BootLoadingScreen() {
             ]}
           />
         </View>
-        <Text style={styles.bootLoadingText}>리소스 다운로드 중...</Text>
+        <Text style={styles.bootLoadingText}>빼꼼이 기다리는 중...</Text>
       </View>
     </SafeAreaView>
   );

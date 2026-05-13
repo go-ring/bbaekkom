@@ -1,15 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import {
-  ActivityIndicator,
-  ScrollView,
-  StyleSheet,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { getRecentCharacter } from '../../api/character/getRecentCharacter';
 import { startConversation } from '../../api/conversation/startConversation';
+import LoadingIndicator from '../../components/common/LoadingIndicator';
 import NewFriendCard from '../../components/home/NewFriendCard';
 import ProfileChip from '../../components/home/ProfileChip';
 import RecentObjectCard from '../../components/home/RecentObjectCard';
@@ -117,9 +112,10 @@ function HomeScreen({ navigate }: HomeScreenProps) {
         </View>
 
         {recentCharacterQuery.isLoading ? (
-          <View className="flex-1 items-center justify-center">
-            <ActivityIndicator color="#FFD21E" size="large" />
-          </View>
+          <LoadingIndicator
+            className="flex-1"
+            label="최근 대화한 친구를 불러오는 중이에요."
+          />
         ) : (
           <ScrollView
             className="flex-1"

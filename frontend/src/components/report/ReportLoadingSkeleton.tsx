@@ -9,7 +9,6 @@ const WEEKLY_REPORT_PAGINATION_SPACE = 36;
 function SkeletonBlock({ className }: { className: string }) {
   return <View className={`bg-background-base ${className}`} />;
 }
-
 function SkeletonBar({ className }: { className: string }) {
   return <View className={`bg-background-gray ${className}`} />;
 }
