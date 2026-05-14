@@ -16,9 +16,7 @@ class TtsVoiceProfile:
 DEFAULT_VOICE_TYPE = "warm_friendly_tone"
 
 VOICE_CONSISTENCY_GUIDE = (
-    "Use the same speaker identity, pitch range, and vocal character consistently "
-    "across requests. Do not switch to a different-sounding speaker even when the "
-    "sentence is emotional. "
+    "Keep the delivery natural, steady, and close to the described tone across requests. "
 )
 
 VOICE_PROFILES: dict[str, TtsVoiceProfile] = {
@@ -35,7 +33,7 @@ VOICE_PROFILES: dict[str, TtsVoiceProfile] = {
         voice_name="Aoede",
         style_prompt=(
             VOICE_CONSISTENCY_GUIDE
-            + "Speak in Korean with a bright, playful voice. Keep energy high but keep the same pitch and speaker character."
+            + "Speak in Korean with a bright, playful tone. Keep energy high but controlled."
         ),
     ),
     "soft_careful_tone": TtsVoiceProfile(
@@ -43,7 +41,7 @@ VOICE_PROFILES: dict[str, TtsVoiceProfile] = {
         voice_name="Leda",
         style_prompt=(
             VOICE_CONSISTENCY_GUIDE
-            + "Speak in Korean with a soft, careful voice. Keep the tone comforting without becoming a different, deeper voice."
+            + "Speak in Korean with a soft, careful tone. Keep the delivery comforting and steady."
         ),
     ),
     "calm_reassuring_tone": TtsVoiceProfile(
@@ -51,7 +49,7 @@ VOICE_PROFILES: dict[str, TtsVoiceProfile] = {
         voice_name="Callirrhoe",
         style_prompt=(
             VOICE_CONSISTENCY_GUIDE
-            + "Speak in Korean with a calm, reassuring voice. Keep pace steady and preserve the same speaker color."
+            + "Speak in Korean with a calm, reassuring tone. Keep the pace steady and gentle."
         ),
     ),
     "curious_lively_tone": TtsVoiceProfile(
@@ -59,7 +57,7 @@ VOICE_PROFILES: dict[str, TtsVoiceProfile] = {
         voice_name="Puck",
         style_prompt=(
             VOICE_CONSISTENCY_GUIDE
-            + "Speak in Korean with a curious, lively voice. Use expressive rhythm without changing the base voice."
+            + "Speak in Korean with a curious, lively tone. Use expressive rhythm without exaggeration."
         ),
     ),
     "confident_clear_tone": TtsVoiceProfile(
@@ -75,7 +73,7 @@ VOICE_PROFILES: dict[str, TtsVoiceProfile] = {
         voice_name="Laomedeia",
         style_prompt=(
             VOICE_CONSISTENCY_GUIDE
-            + "Speak in Korean with a gentle, sleepy voice. Keep it slow and cozy without lowering into another speaker identity."
+            + "Speak in Korean with a gentle, sleepy tone. Keep it slow, cozy, and stable."
         ),
     ),
     "tiny_shy_tone": TtsVoiceProfile(
@@ -83,7 +81,7 @@ VOICE_PROFILES: dict[str, TtsVoiceProfile] = {
         voice_name="Despina",
         style_prompt=(
             VOICE_CONSISTENCY_GUIDE
-            + "Speak in Korean with a small, shy voice. Keep the voice light and gentle with a stable pitch range."
+            + "Speak in Korean with a small, shy tone. Keep it light, gentle, and stable."
         ),
     ),
     "cheerful_helper_tone": TtsVoiceProfile(
@@ -99,7 +97,7 @@ VOICE_PROFILES: dict[str, TtsVoiceProfile] = {
         voice_name="Orus",
         style_prompt=(
             VOICE_CONSISTENCY_GUIDE
-            + "Speak in Korean with a brave, adventurous voice. Keep it encouraging without becoming loud or unfamiliar."
+            + "Speak in Korean with a brave, adventurous tone. Keep it encouraging without becoming loud."
         ),
     ),
     "wise_storyteller_tone": TtsVoiceProfile(
@@ -107,7 +105,7 @@ VOICE_PROFILES: dict[str, TtsVoiceProfile] = {
         voice_name="Schedar",
         style_prompt=(
             VOICE_CONSISTENCY_GUIDE
-            + "Speak in Korean with a warm storyteller voice. Keep it calm, easy to follow, and consistently the same speaker."
+            + "Speak in Korean with a warm storyteller tone. Keep it calm and easy to follow."
         ),
     ),
     "silly_bouncy_tone": TtsVoiceProfile(
@@ -115,7 +113,7 @@ VOICE_PROFILES: dict[str, TtsVoiceProfile] = {
         voice_name="Algieba",
         style_prompt=(
             VOICE_CONSISTENCY_GUIDE
-            + "Speak in Korean with a lightly silly, bouncy voice. Keep energy playful but do not exaggerate pitch or change speaker identity."
+            + "Speak in Korean with a lightly silly, bouncy tone. Keep it playful but do not exaggerate."
         ),
     ),
     "neat_robotic_tone": TtsVoiceProfile(
@@ -123,7 +121,7 @@ VOICE_PROFILES: dict[str, TtsVoiceProfile] = {
         voice_name="Alnilam",
         style_prompt=(
             VOICE_CONSISTENCY_GUIDE
-            + "Speak in Korean with a neat, slightly robotic voice. Keep it friendly and preserve the same clean vocal character."
+            + "Speak in Korean with a neat, slightly robotic tone. Keep it friendly and clean."
         ),
     ),
     "mysterious_soft_tone": TtsVoiceProfile(
@@ -131,7 +129,7 @@ VOICE_PROFILES: dict[str, TtsVoiceProfile] = {
         voice_name="Autonoe",
         style_prompt=(
             VOICE_CONSISTENCY_GUIDE
-            + "Speak in Korean with a soft, lightly mysterious voice. Keep it gentle and avoid dramatic changes in pitch or timbre."
+            + "Speak in Korean with a soft, lightly mysterious tone. Keep it gentle and avoid dramatic changes."
         ),
     ),
     "proud_big_tone": TtsVoiceProfile(
@@ -139,7 +137,7 @@ VOICE_PROFILES: dict[str, TtsVoiceProfile] = {
         voice_name="Fenrir",
         style_prompt=(
             VOICE_CONSISTENCY_GUIDE
-            + "Speak in Korean with a proud, big voice. Keep it friendly and stable without becoming too deep or forceful."
+            + "Speak in Korean with a proud, big tone. Keep it friendly and stable without becoming too forceful."
         ),
     ),
     "quiet_observer_tone": TtsVoiceProfile(
@@ -147,7 +145,7 @@ VOICE_PROFILES: dict[str, TtsVoiceProfile] = {
         voice_name="Umbriel",
         style_prompt=(
             VOICE_CONSISTENCY_GUIDE
-            + "Speak in Korean with a quiet, thoughtful voice. Keep it careful and consistent without fading into another voice."
+            + "Speak in Korean with a quiet, thoughtful tone. Keep it careful and consistent."
         ),
     ),
 }
