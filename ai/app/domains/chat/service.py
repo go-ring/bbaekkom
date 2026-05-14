@@ -177,8 +177,14 @@ async def finalize_chat_session(
     request: ChatSessionFinalizeRequest,
 ) -> ChatSessionFinalizeResponse:
     _validate_finalize_request(chat_session_id, request.session)
-    context = await _require_chat_session_context(redis_client, chat_session_id)
+    context = await find_chat_session_context(redis_client, chat_session_id)
+    if context is None:
+        logger.warning(
+            "Chat session finalize context not found; summary generation will be skipped - chatSessionId=%s",
+            chat_session_id,
+        )
     logger.info("Chat session finalize started - chatSessionId=%s", chat_session_id)
+    conversation_summary: str | None = None
 
     try:
         messages = await find_all_session_messages(db=db, chat_session_id=chat_session_id)
@@ -187,22 +193,22 @@ async def finalize_chat_session(
             chat_session_id,
             len(messages),
         )
-        if not messages:
-            raise ChatValidationException(
-                message="요약할 대화 메시지가 없습니다.",
-                error_code="CHAT_SESSION_MESSAGES_EMPTY",
+        if context is not None and messages:
+            conversation_summary = await generate_conversation_summary(
+                chat_session_id=chat_session_id,
+                context=context,
+                messages=messages,
             )
-
-        conversation_summary = await generate_conversation_summary(
-            chat_session_id=chat_session_id,
-            context=context,
-            messages=messages,
-        )
-        logger.info(
-            "Chat session finalize summary generated - chatSessionId=%s summaryLength=%s",
-            chat_session_id,
-            len(conversation_summary),
-        )
+            logger.info(
+                "Chat session finalize summary generated - chatSessionId=%s summaryLength=%s",
+                chat_session_id,
+                len(conversation_summary),
+            )
+        elif not messages:
+            logger.warning(
+                "Chat session finalize messages empty; summary generation skipped - chatSessionId=%s",
+                chat_session_id,
+            )
         await update_finalized_chat_session(
             db=db,
             session=request.session,
@@ -214,8 +220,17 @@ async def finalize_chat_session(
         await db.rollback()
         raise
 
-    await delete_chat_session_context(redis_client=redis_client, chat_session_id=chat_session_id)
-    logger.info("Chat session finalize context deleted - chatSessionId=%s", chat_session_id)
+    deleted_context = await delete_chat_session_context(
+        redis_client=redis_client,
+        chat_session_id=chat_session_id,
+    )
+    if deleted_context:
+        logger.info("Chat session finalize context deleted - chatSessionId=%s", chat_session_id)
+    elif context is not None:
+        logger.warning(
+            "Chat session finalize context was already absent during delete - chatSessionId=%s",
+            chat_session_id,
+        )
 
     return ChatSessionFinalizeResponse(
         status=200,

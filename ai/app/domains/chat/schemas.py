@@ -101,7 +101,7 @@ class ChatSessionFinalizeRequest(BaseModel):
 
 class ChatSessionFinalizeData(BaseModel):
     chat_session_id: int
-    conversation_summary: str
+    conversation_summary: str | None = None
 
 
 class ChatSessionFinalizeResponse(BaseModel):

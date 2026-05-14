@@ -23,6 +23,7 @@ import com.samulnori.bbaekkom.domain.chat.dto.response.ChatRecentTimerResponse;
 import com.samulnori.bbaekkom.domain.chat.dto.response.ChatReportDetailResponse;
 import com.samulnori.bbaekkom.domain.chat.entity.ChatMessage;
 import com.samulnori.bbaekkom.domain.chat.entity.ChatSession;
+import com.samulnori.bbaekkom.domain.chat.preview.ChatPreviewWebSocketHandler;
 import com.samulnori.bbaekkom.domain.chat.repository.ChatMessageRepository;
 import com.samulnori.bbaekkom.domain.chat.repository.ChatSessionRepository;
 import com.samulnori.bbaekkom.domain.profile.entity.Profile;
@@ -79,6 +80,7 @@ public class ChatService {
     private final ChatSessionRepository chatSessionRepository;
     private final ChatMessageRepository chatMessageRepository;
     private final ChatSseService chatSseService;
+    private final ChatPreviewWebSocketHandler chatPreviewWebSocketHandler;
     private final ChatAiMessageProcessor chatAiMessageProcessor;
     private final ChatAiClient chatAiClient;
     private final HiddenPromptRepository hiddenPromptRepository;
@@ -104,6 +106,7 @@ public class ChatService {
                 createChatSessionAfterClosingActiveSessions(userId, profileId, request));
 
         createdSession.closedSessions().forEach(closedSession -> {
+            chatPreviewWebSocketHandler.closeSession(closedSession.chatSessionId());
             chatSseService.completeSession(closedSession.chatSessionId());
             updateConversationSummaryIfPossible(closedSession);
         });
@@ -295,6 +298,7 @@ public class ChatService {
         ChatSessionCheckResult sessionCheckResult = executeWriteTransaction(() ->
                 checkActiveSessionAndCloseIfTimerExpired(userId, profileId, encodedSessionId));
         if (sessionCheckResult.isClosedByTimer()) {
+            chatPreviewWebSocketHandler.closeSession(sessionCheckResult.chatSessionId());
             chatSseService.completeSession(sessionCheckResult.chatSessionId());
             updateConversationSummaryIfPossible(sessionCheckResult.closedSession());
             log.info(
@@ -328,6 +332,7 @@ public class ChatService {
         ClosedChatSession closedSession = executeWriteTransaction(() ->
                 closeActiveSession(userId, profileId, encodedSessionId));
 
+        chatPreviewWebSocketHandler.closeSession(closedSession.chatSessionId());
         chatSseService.completeSession(closedSession.chatSessionId());
         updateConversationSummaryIfPossible(closedSession);
 
@@ -376,6 +381,12 @@ public class ChatService {
                     closedSession.chatSessionId(),
                     closedSession.finalizeRequest());
             String conversationSummary = resolveConversationSummary(closedSession.chatSessionId(), finalizeResponse);
+            if (conversationSummary == null) {
+                log.warn(
+                        "Chat session summary skipped - chatSessionId: {}, reason: empty AI finalize summary",
+                        closedSession.chatSessionId());
+                return;
+            }
             executeWriteTransaction(() -> {
                 ChatSession chatSession = findChatSession(closedSession.chatSessionId());
                 chatSession.updateConversationSummary(conversationSummary);
@@ -395,7 +406,7 @@ public class ChatService {
     private String resolveConversationSummary(Long chatSessionId, ChatAiFinalizeResponse response) {
         if (response == null || response.getConversationSummary() == null
                 || response.getConversationSummary().isBlank()) {
-            throw new BbaekkomException(ErrorCode.AI_SERVER_RESPONSE_ERROR);
+            return null;
         }
         if (!chatSessionId.equals(response.getChatSessionId())) {
             throw new BbaekkomException(ErrorCode.AI_SERVER_RESPONSE_ERROR);

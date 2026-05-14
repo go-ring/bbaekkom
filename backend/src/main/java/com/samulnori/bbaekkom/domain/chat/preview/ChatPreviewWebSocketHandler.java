@@ -11,6 +11,7 @@ import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
@@ -45,6 +46,24 @@ public class ChatPreviewWebSocketHandler extends BinaryWebSocketHandler {
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient = HttpClient.newHttpClient();
     private final Map<String, PreviewSessionState> sessions = new ConcurrentHashMap<>();
+
+    public void closeSession(Long chatSessionId) {
+        List<Map.Entry<String, PreviewSessionState>> targetSessions = sessions.entrySet().stream()
+                .filter(entry -> entry.getValue().validatedSession.chatSessionId().equals(chatSessionId))
+                .toList();
+        if (targetSessions.isEmpty()) {
+            log.debug("No preview websocket to close - chatSessionId: {}", chatSessionId);
+            return;
+        }
+
+        targetSessions.forEach(entry -> {
+            PreviewSessionState state = entry.getValue();
+            if (!sessions.remove(entry.getKey(), state)) {
+                return;
+            }
+            closePreviewSession(state);
+        });
+    }
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws Exception {
@@ -258,6 +277,31 @@ public class ChatPreviewWebSocketHandler extends BinaryWebSocketHandler {
                 state.clientSession,
                 "STREAMING_STT_PROVIDER_ERROR",
                 "Preview is temporarily unavailable.");
+    }
+
+    private void closePreviewSession(PreviewSessionState state) {
+        try {
+            if (state.clientSession.isOpen()) {
+                state.clientSession.close(CloseStatus.NORMAL);
+            }
+        } catch (IOException | RuntimeException e) {
+            log.warn(
+                    "Preview websocket close failed - chatSessionId: {}",
+                    state.validatedSession.chatSessionId(),
+                    e);
+        }
+
+        try {
+            if (state.aiWebSocket != null) {
+                state.aiClosed = true;
+                state.aiWebSocket.sendClose(WebSocket.NORMAL_CLOSURE, "session closed");
+            }
+        } catch (RuntimeException e) {
+            log.warn(
+                    "AI preview websocket close failed - chatSessionId: {}",
+                    state.validatedSession.chatSessionId(),
+                    e);
+        }
     }
 
     private URI createAiPreviewUri(Long chatSessionId) {

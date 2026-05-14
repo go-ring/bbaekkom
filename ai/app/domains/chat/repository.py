@@ -74,10 +74,10 @@ async def upsert_chat_session(
 async def update_finalized_chat_session(
     db: AsyncSession,
     session: ChatSessionPayload,
-    conversation_summary: str,
+    conversation_summary: str | None,
 ) -> None:
     try:
-        await db.execute(
+        result = await db.execute(
             text(
                 """
                 UPDATE chat_sessions
@@ -87,7 +87,7 @@ async def update_finalized_chat_session(
                     actual_duration_seconds = :actual_duration_seconds,
                     started_at = :started_at,
                     ended_at = :ended_at,
-                    conversation_summary = :conversation_summary
+                    conversation_summary = COALESCE(:conversation_summary, conversation_summary)
                 WHERE chat_session_id = :chat_session_id
                 """
             ),
@@ -101,6 +101,11 @@ async def update_finalized_chat_session(
                 "conversation_summary": conversation_summary,
             },
         )
+        if result.rowcount == 0:
+            logger.warning(
+                "Finalize skipped PostgreSQL update because chat session row was not found: %s",
+                session.chat_session_id,
+            )
     except Exception as exc:
         logger.exception("Failed to finalize chat session: %s", session.chat_session_id)
         raise ChatDatabaseException(data={"detail": str(exc)}) from exc
