@@ -21,6 +21,7 @@ import { createObjectCandidate } from '../../api/character/createObjectCandidate
 import { updateCharacterName } from '../../api/character/updateCharacterName';
 import type { ApiResponse } from '../../api/api';
 import CompositedCharacterArtwork from '../../components/character/CompositedCharacterArtwork';
+import ActionFeedbackModal from '../../components/common/ActionFeedbackModal';
 import DetailHeader from '../../components/common/DetailHeader';
 import { useSelectedProfile } from '../../hooks/profile/useSelectedProfile';
 import { useObjectPhotoStore } from '../../store/useObjectPhotoStore';
@@ -45,6 +46,9 @@ type ObjectPhotoConfirmScreenProps = {
 
 function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
   const [characterName, setCharacterName] = useState('');
+  const [creationErrorMessage, setCreationErrorMessage] = useState('');
+  const [isCreationErrorModalVisible, setIsCreationErrorModalVisible] =
+    useState(false);
   const [isCreationLoadingVisible, setIsCreationLoadingVisible] =
     useState(false);
   const requestedImageKeyRef = useRef<string | null>(null);
@@ -114,13 +118,13 @@ function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
     },
     onError: (error) => {
       setIsCreationLoadingVisible(false);
-      Alert.alert(
-        '캐릭터 생성 실패',
-        getApiErrorMessage(
+      setCreationErrorMessage(
+        getCharacterCreationErrorMessage(
           error,
           '캐릭터를 생성하지 못했습니다. 다시 시도해 주세요.',
         ),
       );
+      setIsCreationErrorModalVisible(true);
     },
     onSuccess: (character) => {
       setCreatedCharacter(character);
@@ -253,6 +257,8 @@ function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
       return;
     }
 
+    setCreationErrorMessage('');
+    setIsCreationErrorModalVisible(false);
     setIsCreationLoadingVisible(true);
     characterMutation.mutate();
   }
@@ -263,8 +269,14 @@ function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
   }
 
   function handleRetakePress() {
+    setCreationErrorMessage('');
+    setIsCreationErrorModalVisible(false);
     clearSelectedImage();
     navigate('ObjectInAppCamera');
+  }
+
+  function handleCloseCreationErrorModal() {
+    setIsCreationErrorModalVisible(false);
   }
 
   if (isCreationLoadingVisible) {
@@ -364,6 +376,20 @@ function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
           </View>
         </View>
       </View>
+
+      <ActionFeedbackModal
+        isPrimaryLoading={isCreatingCharacter}
+        message={creationErrorMessage || '잠시 후 다시 시도해 주세요.'}
+        onClose={handleCloseCreationErrorModal}
+        onPrimaryPress={handleConfirmPress}
+        onSecondaryPress={handleRetakePress}
+        primaryLabel="다시 만들기"
+        primaryLoadingLabel="다시 만드는 중"
+        secondaryLabel="다시 촬영하기"
+        title="새 친구를 만들지 못했어요"
+        tone="error"
+        visible={isCreationErrorModalVisible}
+      />
     </View>
   );
 }
@@ -845,6 +871,54 @@ function getApiErrorMessage(error: unknown, fallback: string) {
   }
 
   return fallback;
+}
+
+function getCharacterCreationErrorMessage(error: unknown, fallback: string) {
+  if (!axios.isAxiosError<ApiResponse<unknown>>(error)) {
+    return getApiErrorMessage(error, fallback);
+  }
+
+  const status = error.response?.status;
+  const serverMessage = error.response?.data?.message?.trim();
+
+  if (status === 400 || status === 422) {
+    return '사진 속 사물을 새 친구로 만들기 어려워요. 사물이 더 잘 보이는 사진으로 다시 촬영해 주세요.';
+  }
+
+  if (status === 401 || status === 403) {
+    return '로그인 정보가 만료되어 새 친구를 만들 수 없어요. 다시 로그인한 뒤 시도해 주세요.';
+  }
+
+  if (status === 413) {
+    return '사진 용량이 너무 커서 처리하지 못했어요. 조금 더 작은 사진으로 다시 시도해 주세요.';
+  }
+
+  if (status === 429) {
+    return '새 친구를 만들지 못했어요. 잠깐 뒤 다시 시도해 주세요.';
+  }
+
+  if (status && status >= 500) {
+    return '새 친구를 만들지 못했어요. 조금 뒤 다시 시도해 주세요.';
+  }
+
+  if (serverMessage && isFriendlyKoreanMessage(serverMessage)) {
+    return serverMessage;
+  }
+
+  return fallback;
+}
+
+function isFriendlyKoreanMessage(message: string) {
+  const technicalPatterns = [
+    /^[A-Z0-9_:-]+$/,
+    /\b(error|exception|failed|null|undefined|timeout|stack|trace)\b/i,
+    /\b(HTTP|SQL|JSON|S3|500|400|401|403|404|422)\b/i,
+  ];
+
+  return (
+    /[가-힣]/.test(message) &&
+    !technicalPatterns.some((pattern) => pattern.test(message))
+  );
 }
 
 export default ObjectPhotoConfirmScreen;
