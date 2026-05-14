@@ -148,7 +148,7 @@ const WORD_CARD_MASCOT_IMAGE_STYLE = {
 } as const;
 
 const GUIDE_SUMMARY_BEAR_BOOK_IMAGE_STYLE = {
-  bottom: -70,
+  bottom: -85,
   elevation: 4,
   height: 124,
   right: -20,
