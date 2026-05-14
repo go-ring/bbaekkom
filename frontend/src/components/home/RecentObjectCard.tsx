@@ -28,6 +28,7 @@ function RecentObjectCard({
     recentCharacterWithLegacyField.thumnailImageUrl ??
     null;
   const characterName = recentCharacter.characterName ?? '친구';
+  const conversationNameSuffix = characterName.endsWith('이') ? '랑' : '이랑';
   const actionLabel = isStartingConversation ? '준비 중...' : '대화하러 가기';
 
   return (
@@ -93,7 +94,8 @@ function RecentObjectCard({
         numberOfLines={1}
         style={{ marginTop: layout.descriptionTopMargin }}
       >
-        {characterName}이랑 대화하러 가요!
+        {characterName}
+        {conversationNameSuffix} 대화하러 가요!
       </Text>
       <Pressable
         accessibilityLabel={`${characterName}와 대화하러 가기`}

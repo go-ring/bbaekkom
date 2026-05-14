@@ -241,6 +241,16 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
+    setKeepScreenAwakeEnabled(
+      isAppForeground && activeScreen === 'Conversation',
+    );
+
+    return () => {
+      setKeepScreenAwakeEnabled(false);
+    };
+  }, [activeScreen, isAppForeground]);
+
+  useEffect(() => {
     lastRootBackPressAtRef.current = 0;
 
     if (rootBackPressResetTimeoutRef.current) {
