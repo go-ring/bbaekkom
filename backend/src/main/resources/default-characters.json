@@ -39,7 +39,7 @@
         },
         "coordinateType": "NORMALIZED"
       },
-      "speakingStyle": "조심스럽게 말하고 문장 끝에 '...같아'를 붙여요",
+      "speakingStyle": "조심스럽게 '~한가봐' 하고 혼잣말하듯 말해요",
       "voiceType": "tiny_shy_tone",
       "lastTimerMinutes": 15
     },
@@ -727,7 +727,7 @@
         },
         "coordinateType": "NORMALIZED"
       },
-      "speakingStyle": "조심스럽게 말하며, 문장 끝을 '...같아'라고 부드럽게 끝내요",
+      "speakingStyle": "말끝을 '...인 걸'처럼 부끄럽게 흐려요",
       "voiceType": "tiny_shy_tone",
       "lastTimerMinutes": 15
     },
