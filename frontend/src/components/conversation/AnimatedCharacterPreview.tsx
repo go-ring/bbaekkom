@@ -6,6 +6,7 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
+  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 
@@ -53,12 +54,98 @@ function AnimatedCharacterPreview({
   isListening = false,
   isThinking = false,
 }: AnimatedCharacterPreviewProps) {
-  const characterRotateY = useSharedValue(0);
   const bodySwayRotate = useSharedValue(0);
+  const listeningTilt = useSharedValue(0);
+  const listeningLift = useSharedValue(0);
+  const listeningScaleX = useSharedValue(1);
+  const listeningScaleY = useSharedValue(1);
 
   useEffect(() => {
-    characterRotateY.value = withTiming(isListening ? -40 : 0, { duration: 400 });
-  }, [isListening, characterRotateY]);
+    const resetListeningMotion = (duration = 220) => {
+      cancelAnimation(listeningTilt);
+      cancelAnimation(listeningLift);
+      cancelAnimation(listeningScaleX);
+      cancelAnimation(listeningScaleY);
+      listeningTilt.value = withTiming(0, {
+        duration,
+        easing: Easing.out(Easing.cubic),
+      });
+      listeningLift.value = withTiming(0, {
+        duration,
+        easing: Easing.out(Easing.cubic),
+      });
+      listeningScaleX.value = withTiming(1, {
+        duration,
+        easing: Easing.out(Easing.cubic),
+      });
+      listeningScaleY.value = withTiming(1, {
+        duration,
+        easing: Easing.out(Easing.cubic),
+      });
+    };
+
+    if (isListening) {
+      listeningTilt.value = withSequence(
+        withTiming(11, { duration: 220, easing: Easing.out(Easing.back(1.6)) }),
+        withRepeat(
+          withSequence(
+            withTiming(8.5, {
+              duration: 460,
+              easing: Easing.inOut(Easing.sin),
+            }),
+            withTiming(12, {
+              duration: 520,
+              easing: Easing.inOut(Easing.sin),
+            }),
+          ),
+          -1,
+          true,
+        ),
+      );
+      listeningLift.value = withRepeat(
+        withSequence(
+          withTiming(-7, { duration: 360, easing: Easing.out(Easing.quad) }),
+          withTiming(1, { duration: 420, easing: Easing.in(Easing.quad) }),
+        ),
+        -1,
+        false,
+      );
+      listeningScaleX.value = withRepeat(
+        withSequence(
+          withTiming(1.05, { duration: 360, easing: Easing.out(Easing.quad) }),
+          withTiming(0.985, {
+            duration: 420,
+            easing: Easing.inOut(Easing.quad),
+          }),
+        ),
+        -1,
+        true,
+      );
+      listeningScaleY.value = withRepeat(
+        withSequence(
+          withTiming(0.96, { duration: 360, easing: Easing.out(Easing.quad) }),
+          withTiming(1.055, {
+            duration: 420,
+            easing: Easing.inOut(Easing.quad),
+          }),
+        ),
+        -1,
+        true,
+      );
+    } else {
+      resetListeningMotion(220);
+    }
+
+    return () => {
+      resetListeningMotion(120);
+    };
+  }, [
+    isListening,
+    listeningLift,
+    listeningScaleX,
+    listeningScaleY,
+    listeningTilt,
+  ]);
 
   useEffect(() => {
     if (isThinking) {
@@ -69,30 +156,36 @@ function AnimatedCharacterPreview({
       );
     } else {
       cancelAnimation(bodySwayRotate);
-      bodySwayRotate.value = withTiming(0, { duration: 300, easing: Easing.out(Easing.cubic) });
+      bodySwayRotate.value = withTiming(0, {
+        duration: 300,
+        easing: Easing.out(Easing.cubic),
+      });
     }
   }, [isThinking, bodySwayRotate]);
 
   const characterPerspectiveStyle = useAnimatedStyle(() => ({
-    transform: [
-      { perspective: 600 },
-      { rotateY: `${characterRotateY.value}deg` },
-    ],
+    transform: [{ perspective: 600 }],
   }));
 
   // 아래를 고정점으로 삼은 스프링 스웨이 — translateY로 피벗 이동 후 rotate
   const bodySwayStyle = useAnimatedStyle(() => ({
     transform: [
       { translateY: CHARACTER_VIEW_HALF_HEIGHT },
-      { rotate: `${bodySwayRotate.value}deg` },
+      { rotate: `${bodySwayRotate.value + listeningTilt.value}deg` },
       { translateY: -CHARACTER_VIEW_HALF_HEIGHT },
+      { translateY: listeningLift.value },
+      { scaleX: listeningScaleX.value },
+      { scaleY: listeningScaleY.value },
     ],
   }));
 
   if (frameless) {
     return (
       <View className="h-80 w-80 items-center justify-center overflow-visible">
-        <Animated.View className="items-center justify-center" style={characterPerspectiveStyle}>
+        <Animated.View
+          className="items-center justify-center"
+          style={characterPerspectiveStyle}
+        >
           <BubblePopReactionAnimation
             direction={bubblePopReactionDirection}
             onComplete={onBubblePopReactionComplete}
@@ -111,6 +204,7 @@ function AnimatedCharacterPreview({
                       emotion={emotion ?? character?.defaultEmotion}
                       faceAssets={character?.faceAssets}
                       facePosition={character?.facePosition}
+                      isListening={isListening}
                       size={288}
                       isThinking={isThinking}
                     />
@@ -159,7 +253,7 @@ function AnimatedCharacterPreview({
           </HappyJumpAnimation>
         </BubblePopReactionAnimation>
 
-        <Text className="mt-4 text-center font-extrabold text-2xl text-black">
+        <Text className="mt-4 text-center text-2xl font-extrabold text-black">
           {character?.characterName ?? character?.objectName ?? '캐릭터'}
         </Text>
       </View>

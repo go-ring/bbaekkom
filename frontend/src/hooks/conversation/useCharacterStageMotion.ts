@@ -30,10 +30,10 @@ type CharacterStageMotionOptions = {
 };
 
 const DEFAULT_CHARACTER_SIZE = 224;
-const FREE_HOP_MIN_MS = 780;
-const FREE_HOP_MAX_MS = 1180;
-const APPROACH_HOP_MS = 520;
-export const DEFAULT_FIELD_TOP_RATIO = 0.40;
+const FREE_HOP_MIN_MS = 460;
+const FREE_HOP_MAX_MS = 720;
+const APPROACH_HOP_MS = 380;
+export const DEFAULT_FIELD_TOP_RATIO = 0.4;
 const ENGAGED_X_RATIO = 0.34;
 const ENGAGED_Y_RATIO = 0.75;
 export const DEFAULT_FIELD_BOTTOM_RATIO = ENGAGED_Y_RATIO;
@@ -42,6 +42,9 @@ const FREE_HOP_MAX_DISTANCE = 74;
 const FREE_HOP_MAX_VERTICAL_DISTANCE = 72;
 const LARGE_DEPTH_THRESHOLD = 0.5;
 const MOVE_SMALLER_PROBABILITY_WHEN_LARGE = 0.86;
+const FREE_HOP_HEIGHT = 24;
+const APPROACH_HOP_HEIGHT = 30;
+const MAX_TRAVEL_LEAN_DEGREES = 4.5;
 
 function useCharacterStageMotion({
   characterSize = DEFAULT_CHARACTER_SIZE,
@@ -62,7 +65,11 @@ function useCharacterStageMotion({
   const translateY = useRef(new Animated.Value(0)).current;
   const scale = useRef(new Animated.Value(0.88)).current;
   const hopProgress = useRef(new Animated.Value(0)).current;
+  const hopHeight = useRef(new Animated.Value(FREE_HOP_HEIGHT)).current;
+  const hopScaleX = useRef(new Animated.Value(1)).current;
+  const hopScaleY = useRef(new Animated.Value(1)).current;
   const sway = useRef(new Animated.Value(0)).current;
+  const travelLean = useRef(new Animated.Value(0)).current;
   const currentPointRef = useRef<CharacterStagePoint>({ x: 0, y: 0 });
   const moveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
@@ -134,17 +141,23 @@ function useCharacterStageMotion({
     translateY.setValue(initialPoint.y);
     scale.setValue(getPerspectiveScale(initialPoint.y, stageSize.height));
     hopProgress.setValue(0);
+    hopScaleX.setValue(1);
+    hopScaleY.setValue(1);
+    travelLean.setValue(0);
   }, [
     getFieldBottom,
     getFieldDepth,
     getFieldTop,
     getPerspectiveScale,
     hopProgress,
+    hopScaleX,
+    hopScaleY,
     scale,
     stageSize.height,
     stageSize.width,
     translateX,
     translateY,
+    travelLean,
   ]);
 
   useEffect(() => {
@@ -322,33 +335,126 @@ function useCharacterStageMotion({
       duration: number,
       onComplete?: () => void,
     ) {
+      const startPoint = currentPointRef.current;
+      const distance = getDistance(startPoint, point);
+      const isApproaching = isEngaged || Boolean(interactionTarget);
+      const travelLeanDegrees = clamp(
+        ((point.x - startPoint.x) / Math.max(distance, 1)) *
+          MAX_TRAVEL_LEAN_DEGREES,
+        -MAX_TRAVEL_LEAN_DEGREES,
+        MAX_TRAVEL_LEAN_DEGREES,
+      );
+
       hopProgress.setValue(0);
+      hopHeight.setValue(isApproaching ? APPROACH_HOP_HEIGHT : FREE_HOP_HEIGHT);
+      hopScaleX.setValue(1);
+      hopScaleY.setValue(1);
 
       activeAnimationRef.current = Animated.parallel([
         Animated.timing(translateX, {
           duration,
-          easing: Easing.inOut(Easing.cubic),
+          easing: Easing.out(Easing.quad),
           toValue: point.x,
           useNativeDriver: true,
         }),
         Animated.timing(translateY, {
           duration,
-          easing: Easing.inOut(Easing.cubic),
+          easing: Easing.out(Easing.quad),
           toValue: point.y,
           useNativeDriver: true,
         }),
         Animated.timing(scale, {
           duration,
-          easing: Easing.inOut(Easing.cubic),
+          easing: Easing.out(Easing.quad),
           toValue: getPerspectiveScale(point.y, stageSize.height, isEngaged),
           useNativeDriver: true,
         }),
-        Animated.timing(hopProgress, {
-          duration,
-          easing: Easing.linear,
-          toValue: 1,
-          useNativeDriver: true,
-        }),
+        Animated.sequence([
+          Animated.timing(hopProgress, {
+            duration: duration * 0.42,
+            easing: Easing.out(Easing.quad),
+            toValue: 1,
+            useNativeDriver: true,
+          }),
+          Animated.timing(hopProgress, {
+            duration: duration * 0.58,
+            easing: Easing.in(Easing.quad),
+            toValue: 0,
+            useNativeDriver: true,
+          }),
+        ]),
+        Animated.sequence([
+          Animated.timing(hopScaleX, {
+            duration: duration * 0.16,
+            easing: Easing.out(Easing.quad),
+            toValue: 1.1,
+            useNativeDriver: true,
+          }),
+          Animated.timing(hopScaleX, {
+            duration: duration * 0.26,
+            easing: Easing.out(Easing.quad),
+            toValue: 0.94,
+            useNativeDriver: true,
+          }),
+          Animated.timing(hopScaleX, {
+            duration: duration * 0.42,
+            easing: Easing.in(Easing.quad),
+            toValue: 1.08,
+            useNativeDriver: true,
+          }),
+          Animated.timing(hopScaleX, {
+            duration: duration * 0.16,
+            easing: Easing.out(Easing.quad),
+            toValue: 1,
+            useNativeDriver: true,
+          }),
+        ]),
+        Animated.sequence([
+          Animated.timing(hopScaleY, {
+            duration: duration * 0.16,
+            easing: Easing.out(Easing.quad),
+            toValue: 0.9,
+            useNativeDriver: true,
+          }),
+          Animated.timing(hopScaleY, {
+            duration: duration * 0.26,
+            easing: Easing.out(Easing.quad),
+            toValue: 1.12,
+            useNativeDriver: true,
+          }),
+          Animated.timing(hopScaleY, {
+            duration: duration * 0.42,
+            easing: Easing.in(Easing.quad),
+            toValue: 0.92,
+            useNativeDriver: true,
+          }),
+          Animated.timing(hopScaleY, {
+            duration: duration * 0.16,
+            easing: Easing.out(Easing.quad),
+            toValue: 1,
+            useNativeDriver: true,
+          }),
+        ]),
+        Animated.sequence([
+          Animated.timing(travelLean, {
+            duration: duration * 0.28,
+            easing: Easing.out(Easing.quad),
+            toValue: travelLeanDegrees,
+            useNativeDriver: true,
+          }),
+          Animated.timing(travelLean, {
+            duration: duration * 0.52,
+            easing: Easing.inOut(Easing.sin),
+            toValue: travelLeanDegrees * 0.45,
+            useNativeDriver: true,
+          }),
+          Animated.timing(travelLean, {
+            duration: duration * 0.2,
+            easing: Easing.out(Easing.quad),
+            toValue: 0,
+            useNativeDriver: true,
+          }),
+        ]),
       ]);
 
       activeAnimationRef.current.start(({ finished }) => {
@@ -364,7 +470,10 @@ function useCharacterStageMotion({
     getFieldDepth,
     getFieldTop,
     getPerspectiveScale,
+    hopHeight,
     hopProgress,
+    hopScaleX,
+    hopScaleY,
     interactionTarget,
     interactionReachDistance,
     isPaused,
@@ -377,42 +486,37 @@ function useCharacterStageMotion({
     stageSize.width,
     translateX,
     translateY,
+    travelLean,
   ]);
 
   const hopTranslateY = hopProgress.interpolate({
-    inputRange: [0, 0.18, 0.5, 0.82, 1],
-    outputRange: [0, 0, -42, 0, 0],
-  });
-  const hopAnchorY = hopProgress.interpolate({
-    inputRange: [0, 0.18, 0.5, 0.82, 1],
-    outputRange: [0, 18, -8, 16, 0],
-  });
-  const hopScaleX = hopProgress.interpolate({
-    inputRange: [0, 0.18, 0.5, 0.82, 1],
-    outputRange: [1, 1.28, 0.86, 1.24, 1],
-  });
-  const hopScaleY = hopProgress.interpolate({
-    inputRange: [0, 0.18, 0.5, 0.82, 1],
-    outputRange: [1, 0.72, 1.24, 0.76, 1],
-  });
-  const swayRotate = sway.interpolate({
     inputRange: [0, 1],
-    outputRange: ['-2deg', '2deg'],
+    outputRange: [0, -1],
+  });
+  const hopLiftY = Animated.multiply(hopTranslateY, hopHeight);
+  const swayAngle = sway.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-1.6, 1.6],
+  });
+  const characterRotate = Animated.add(swayAngle, travelLean).interpolate({
+    inputRange: [-8, 8],
+    outputRange: ['-8deg', '8deg'],
+    extrapolate: 'clamp',
   });
   const getCurrentCharacterSnapshot =
     useCallback(async (): Promise<CharacterStageSnapshot> => {
       clearMoveTimeout(moveTimeoutRef);
       activeAnimationRef.current?.stop();
 
-      const [x, y, hopProgressValue, scaleValue] = await Promise.all([
-        readAnimatedNumber(translateX),
-        readAnimatedNumber(translateY),
-        readAnimatedNumber(hopProgress),
-        readAnimatedNumber(scale),
-      ]);
-      const hopOffsetY =
-        interpolateKeyframes(hopProgressValue, [0, 0.18, 0.5, 0.82, 1], [0, 0, -42, 0, 0]) +
-        interpolateKeyframes(hopProgressValue, [0, 0.18, 0.5, 0.82, 1], [0, 18, -8, 16, 0]);
+      const [x, y, hopProgressValue, hopHeightValue, scaleValue] =
+        await Promise.all([
+          readAnimatedNumber(translateX),
+          readAnimatedNumber(translateY),
+          readAnimatedNumber(hopProgress),
+          readAnimatedNumber(hopHeight),
+          readAnimatedNumber(scale),
+        ]);
+      const hopOffsetY = -hopHeightValue * hopProgressValue;
 
       currentPointRef.current = { x, y };
 
@@ -421,7 +525,7 @@ function useCharacterStageMotion({
         x,
         y: y + hopOffsetY,
       };
-    }, [hopProgress, scale, translateX, translateY]);
+    }, [hopHeight, hopProgress, scale, translateX, translateY]);
 
   const characterMotionStyle = {
     height: characterSize,
@@ -433,9 +537,8 @@ function useCharacterStageMotion({
       { translateY },
       { translateX: -characterHalfSize },
       { translateY: -characterHalfSize },
-      { translateY: hopTranslateY },
-      { translateY: hopAnchorY },
-      { rotate: swayRotate },
+      { translateY: hopLiftY },
+      { rotate: characterRotate },
       { scale },
       { scaleX: hopScaleX },
       { scaleY: hopScaleY },
@@ -514,32 +617,6 @@ function getDistance(left: CharacterStagePoint, right: CharacterStagePoint) {
 
 function interpolate(progress: number, min: number, max: number) {
   return min + progress * (max - min);
-}
-
-function interpolateKeyframes(
-  progress: number,
-  inputRange: number[],
-  outputRange: number[],
-) {
-  const lastIndex = inputRange.length - 1;
-
-  if (progress <= inputRange[0]) {
-    return outputRange[0];
-  }
-
-  for (let index = 1; index <= lastIndex; index += 1) {
-    if (progress <= inputRange[index]) {
-      const inputStart = inputRange[index - 1];
-      const inputEnd = inputRange[index];
-      const outputStart = outputRange[index - 1];
-      const outputEnd = outputRange[index];
-      const rangeProgress = (progress - inputStart) / Math.max(inputEnd - inputStart, 1);
-
-      return interpolate(rangeProgress, outputStart, outputEnd);
-    }
-  }
-
-  return outputRange[lastIndex];
 }
 
 function readAnimatedNumber(value: Animated.Value) {

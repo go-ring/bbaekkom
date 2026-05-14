@@ -29,6 +29,7 @@ type CompositedCharacterArtworkProps = {
   faceAssets?: CharacterFaceAssets | CharacterFaceAssets[] | null;
   facePosition?: CharacterFacePosition | null;
   size: number;
+  isListening?: boolean;
   isThinking?: boolean;
   animateFaceAssembly?: boolean;
   faceAssemblyTriggerKey?: number;
@@ -41,13 +42,16 @@ function CompositedCharacterArtwork({
   faceAssets,
   facePosition,
   size,
+  isListening = false,
   isThinking = false,
   animateFaceAssembly = false,
   faceAssemblyTriggerKey = 0,
   hideFaceUntilAssembly = false,
 }: CompositedCharacterArtworkProps) {
   const blinkScaleY = useRef(new Animated.Value(1)).current;
+  const eyeScale = useRef(new Animated.Value(1)).current;
   const blinkAnimRef = useRef<Animated.CompositeAnimation | null>(null);
+  const listenAnimRef = useRef<Animated.CompositeAnimation | null>(null);
   const faceOffsetY = useRef(new Animated.Value(0)).current;
   const facePartAssemblyValues = useRef(
     PARTS.reduce(
@@ -95,6 +99,9 @@ function CompositedCharacterArtwork({
       anim.start();
     };
 
+    listenAnimRef.current?.stop();
+    listenAnimRef.current = null;
+
     if (isThinking) {
       blinkAnimRef.current?.stop();
       blinkAnimRef.current = null;
@@ -109,7 +116,55 @@ function CompositedCharacterArtwork({
           duration: 280,
           useNativeDriver: true,
         }),
+        Animated.timing(eyeScale, {
+          toValue: 1,
+          duration: 200,
+          useNativeDriver: true,
+        }),
       ]).start();
+    } else if (isListening) {
+      blinkAnimRef.current?.stop();
+      blinkAnimRef.current = null;
+      const listenAnim = Animated.loop(
+        Animated.sequence([
+          Animated.parallel([
+            Animated.timing(blinkScaleY, {
+              toValue: 1.18,
+              duration: 260,
+              useNativeDriver: true,
+            }),
+            Animated.timing(eyeScale, {
+              toValue: 1.12,
+              duration: 260,
+              useNativeDriver: true,
+            }),
+            Animated.timing(faceOffsetY, {
+              toValue: -(size * 0.018),
+              duration: 260,
+              useNativeDriver: true,
+            }),
+          ]),
+          Animated.parallel([
+            Animated.timing(blinkScaleY, {
+              toValue: 1,
+              duration: 420,
+              useNativeDriver: true,
+            }),
+            Animated.timing(eyeScale, {
+              toValue: 1.04,
+              duration: 420,
+              useNativeDriver: true,
+            }),
+            Animated.timing(faceOffsetY, {
+              toValue: 0,
+              duration: 420,
+              useNativeDriver: true,
+            }),
+          ]),
+        ]),
+      );
+      listenAnimRef.current = listenAnim;
+      listenAnim.start();
     } else {
       Animated.parallel([
         Animated.timing(blinkScaleY, {
@@ -120,6 +175,11 @@ function CompositedCharacterArtwork({
         Animated.timing(faceOffsetY, {
           toValue: 0,
           duration: 280,
+          useNativeDriver: true,
+        }),
+        Animated.timing(eyeScale, {
+          toValue: 1,
+          duration: 180,
           useNativeDriver: true,
         }),
       ]).start(() => {
@@ -133,8 +193,10 @@ function CompositedCharacterArtwork({
       canceled = true;
       blinkAnimRef.current?.stop();
       blinkAnimRef.current = null;
+      listenAnimRef.current?.stop();
+      listenAnimRef.current = null;
     };
-  }, [isThinking, blinkScaleY, faceOffsetY, size]);
+  }, [blinkScaleY, eyeScale, faceOffsetY, isListening, isThinking, size]);
 
   useEffect(() => {
     if (!animateFaceAssembly || faceAssemblyTriggerKey <= 0) {
@@ -224,7 +286,12 @@ function CompositedCharacterArtwork({
             });
             const assemblyTranslateX = assemblyValue.interpolate({
               inputRange: [0, 1],
-              outputRange: [partName === 'leftEye' || partName === 'nose' ? -size * 0.18 : size * 0.18, 0],
+              outputRange: [
+                partName === 'leftEye' || partName === 'nose'
+                  ? -size * 0.18
+                  : size * 0.18,
+                0,
+              ],
             });
             const assemblyScale = assemblyValue.interpolate({
               inputRange: [0, 0.72, 1],
@@ -247,7 +314,9 @@ function CompositedCharacterArtwork({
                     { translateY: assemblyTranslateY },
                     { rotate: `${rotation}deg` },
                     { scale: assemblyScale },
-                    ...(isEye ? [{ scaleY: blinkScaleY }] : []),
+                    ...(isEye
+                      ? [{ scale: eyeScale }, { scaleY: blinkScaleY }]
+                      : []),
                   ],
                   width: renderedWidth,
                 }}
