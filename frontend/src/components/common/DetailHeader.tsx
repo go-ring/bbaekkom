@@ -19,11 +19,9 @@ function DetailHeader({ title, onBack, theme = 'white' }: DetailHeaderProps) {
           hitSlop={12}
           onPress={onBack}
         >
-          <Text className="font-light text-4xl leading-10 text-black/40">
-            ‹
-          </Text>
+          <Text className="font-cafe text-4xl leading-10 text-black/40">‹</Text>
         </Pressable>
-        <Text className="font-extrabold text-2xl text-black">{title}</Text>
+        <Text className="font-cafe text-2xl text-black">{title}</Text>
         <View className="h-12 w-12" />
       </View>
     </View>

@@ -52,6 +52,22 @@ import { validateImageAsset } from './src/utils/imageValidation';
 
 const BOOTSPLASH_LOGO = require('./assets/bootsplash/logo.png');
 const BOOTSPLASH_BACKGROUND = '#FEFBEC';
+const ONBOARDING_LOADING_MASCOT = require('./src/assets/images/mascot/fire-wave-onboarding.webp');
+const ONBOARDING_IMAGE_ASSETS: ImageSourcePropType[] = [
+  require('./src/assets/images/profile/background_on.webp'),
+  require('./src/assets/images/profile/onboarding-age.webp'),
+  require('./src/assets/images/profile/onboarding-gender.webp'),
+  require('./src/assets/images/profile/onboarding-language.webp'),
+  require('./src/assets/images/profile/onboarding-name.webp'),
+  require('./src/assets/images/profile/notice.webp'),
+  require('./src/assets/images/profile/language-long-sentences.webp'),
+  require('./src/assets/images/profile/language-nature.webp'),
+  require('./src/assets/images/profile/language-one-word.webp'),
+  require('./src/assets/images/profile/language-short-sentences.webp'),
+  require('./src/assets/images/profile/language-two-word.webp'),
+  ONBOARDING_LOADING_MASCOT,
+];
+const ONBOARDING_LOADING_MIN_MS = 700;
 const STARTUP_IMAGE_ASSETS: ImageSourcePropType[] = [
   BOOTSPLASH_LOGO,
   require('./src/assets/images/conversation/micIcon.png'),
@@ -77,6 +93,7 @@ const STARTUP_IMAGE_ASSETS: ImageSourcePropType[] = [
   require('./src/assets/images/webp/home/camera.webp'),
   require('./src/assets/images/webp/auth/loginImage.webp'),
   require('./src/assets/images/webp/collection/backgound.webp'),
+  ...ONBOARDING_IMAGE_ASSETS,
   require('./src/assets/images/mascot/mascot-fire-wave.png'),
   require('./src/assets/images/mascot/bear-book.webp'),
   require('./src/assets/images/mascot/happy_bbaekkom.webp'),
@@ -136,6 +153,8 @@ function AppContent() {
   >(null);
   const [cameraBackScreen, setCameraBackScreen] = useState<ScreenName>('Home');
   const [isConversationLoading, setIsConversationLoading] = useState(false);
+  const [isOnboardingPreparing, setIsOnboardingPreparing] = useState(false);
+  const onboardingPrepareAttemptRef = useRef(0);
   const authStatus = useAuthStore((state) => state.authStatus);
   const unauthenticatedReason = useAuthStore(
     (state) => state.unauthenticatedReason,
@@ -157,7 +176,7 @@ function AppContent() {
       try {
         const [result] = await Promise.all([
           bootstrapAuthSession(),
-          preloadStartupImageAssets(),
+          preloadImageAssets(STARTUP_IMAGE_ASSETS),
         ]);
 
         if (!isMounted) {
@@ -220,6 +239,24 @@ function AppContent() {
     setActiveScreen('ProfileSelect');
   };
 
+  const prepareProfileOnboarding = async (fromScreen: ScreenName) => {
+    const attemptId = onboardingPrepareAttemptRef.current + 1;
+    onboardingPrepareAttemptRef.current = attemptId;
+
+    setPreviousScreen(fromScreen);
+    setIsConversationLoading(false);
+    setIsOnboardingPreparing(true);
+
+    await wait(ONBOARDING_LOADING_MIN_MS);
+
+    if (onboardingPrepareAttemptRef.current !== attemptId) {
+      return;
+    }
+
+    setActiveScreen('ProfileOnboarding');
+    setIsOnboardingPreparing(false);
+  };
+
   const navigate = (screen: ScreenName) => {
     if (authStatus !== 'authenticated' && screen !== 'Login') {
       setPreviousScreen(activeScreen);
@@ -227,6 +264,13 @@ function AppContent() {
       return;
     }
 
+    if (screen === 'ProfileOnboarding') {
+      void prepareProfileOnboarding(activeScreen);
+      return;
+    }
+
+    onboardingPrepareAttemptRef.current += 1;
+    setIsOnboardingPreparing(false);
     setPreviousScreen(activeScreen);
     setIsConversationLoading(false);
     setActiveScreen(screen);
@@ -282,6 +326,7 @@ function AppContent() {
     activeScreen !== 'ChatReportDetail' &&
     activeScreen !== 'ChatDetail' &&
     activeScreen !== 'ProfileSettings' &&
+    !isOnboardingPreparing &&
     !isConversationLoading;
 
   const handleSelectedImage = async (image: Asset) => {
@@ -351,37 +396,41 @@ function AppContent() {
     <SafeAreaView className="flex-1 bg-white" edges={['top', 'bottom']}>
       <View className="flex-1">
         <View className="flex-1">
-          <CurrentScreen
-            screen={activeScreen}
-            navigate={navigate}
-            onConversationLoadingChange={setIsConversationLoading}
-            goBack={goBack}
-            canGoBackFromProfileSelect={canGoBackFromProfileSelect}
-            onLogin={handleLogin}
-            authNoticeMessage={authNoticeMessage}
-            reportSelectedDate={reportSelectedDate}
-            reportVisibleMonth={reportVisibleMonth}
-            selectedChatSessionId={selectedChatSessionId}
-            selectedWeeklyReportId={selectedWeeklyReportId}
-            cameraBackScreen={cameraBackScreen}
-            onChatReportPress={(chatSessionId) => {
-              setSelectedChatSessionId(chatSessionId);
-              navigate('ChatReportDetail');
-            }}
-            onChatDetailPress={(chatSessionId) => {
-              setSelectedChatSessionId(chatSessionId);
-              navigate('ChatDetail');
-            }}
-            onChangeReportSelectedDate={setReportSelectedDate}
-            onChangeReportVisibleMonth={setReportVisibleMonth}
-            onReportBack={() => navigate('Report')}
-            onWeeklyReportPress={(reportId) => {
-              setSelectedWeeklyReportId(reportId);
-              navigate('WeeklyReportDetail');
-            }}
-            onObjectCaptureUploadPress={handleImageUploadPress}
-            onObjectCaptureImageSelected={handleSelectedImage}
-          />
+          {isOnboardingPreparing ? (
+            <OnboardingLoadingScreen />
+          ) : (
+            <CurrentScreen
+              screen={activeScreen}
+              navigate={navigate}
+              onConversationLoadingChange={setIsConversationLoading}
+              goBack={goBack}
+              canGoBackFromProfileSelect={canGoBackFromProfileSelect}
+              onLogin={handleLogin}
+              authNoticeMessage={authNoticeMessage}
+              reportSelectedDate={reportSelectedDate}
+              reportVisibleMonth={reportVisibleMonth}
+              selectedChatSessionId={selectedChatSessionId}
+              selectedWeeklyReportId={selectedWeeklyReportId}
+              cameraBackScreen={cameraBackScreen}
+              onChatReportPress={(chatSessionId) => {
+                setSelectedChatSessionId(chatSessionId);
+                navigate('ChatReportDetail');
+              }}
+              onChatDetailPress={(chatSessionId) => {
+                setSelectedChatSessionId(chatSessionId);
+                navigate('ChatDetail');
+              }}
+              onChangeReportSelectedDate={setReportSelectedDate}
+              onChangeReportVisibleMonth={setReportVisibleMonth}
+              onReportBack={() => navigate('Report')}
+              onWeeklyReportPress={(reportId) => {
+                setSelectedWeeklyReportId(reportId);
+                navigate('WeeklyReportDetail');
+              }}
+              onObjectCaptureUploadPress={handleImageUploadPress}
+              onObjectCaptureImageSelected={handleSelectedImage}
+            />
+          )}
         </View>
         {showBottomBar && (
           <BottomBar
@@ -408,9 +457,9 @@ function AppContent() {
   );
 }
 
-async function preloadStartupImageAssets() {
+async function preloadImageAssets(sources: ImageSourcePropType[]) {
   await Promise.allSettled(
-    STARTUP_IMAGE_ASSETS.map((source) => {
+    sources.map((source) => {
       const resolvedAsset = Image.resolveAssetSource(source);
 
       if (!resolvedAsset?.uri) {
@@ -420,6 +469,12 @@ async function preloadStartupImageAssets() {
       return Image.prefetch(resolvedAsset.uri);
     }),
   );
+}
+
+function wait(duration: number) {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, duration);
+  });
 }
 
 function BootLoadingScreen() {
@@ -476,6 +531,97 @@ function BootLoadingScreen() {
         <Text style={styles.bootLoadingText}>빼꼼이 기다리는 중...</Text>
       </View>
     </SafeAreaView>
+  );
+}
+
+function OnboardingLoadingScreen() {
+  const progress = useRef(new Animated.Value(0)).current;
+  const mascotFloat = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const progressAnimation = Animated.loop(
+      Animated.timing(progress, {
+        duration: 1100,
+        easing: Easing.inOut(Easing.cubic),
+        toValue: 1,
+        useNativeDriver: true,
+      }),
+    );
+    const mascotAnimation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(mascotFloat, {
+          duration: 760,
+          easing: Easing.inOut(Easing.quad),
+          toValue: 1,
+          useNativeDriver: true,
+        }),
+        Animated.timing(mascotFloat, {
+          duration: 760,
+          easing: Easing.inOut(Easing.quad),
+          toValue: 0,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+
+    progressAnimation.start();
+    mascotAnimation.start();
+
+    return () => {
+      progressAnimation.stop();
+      mascotAnimation.stop();
+    };
+  }, [mascotFloat, progress]);
+
+  return (
+    <View style={styles.onboardingLoadingRoot}>
+      <Animated.Image
+        resizeMode="contain"
+        source={ONBOARDING_LOADING_MASCOT}
+        style={[
+          styles.onboardingLoadingMascot,
+          {
+            transform: [
+              {
+                translateY: mascotFloat.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0, -10],
+                }),
+              },
+              {
+                rotate: mascotFloat.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: ['-2deg', '3deg'],
+                }),
+              },
+            ],
+          },
+        ]}
+      />
+      <Text style={styles.onboardingLoadingTitle}>
+        아이와 만날 준비를 하고 있어요
+      </Text>
+      <Text style={styles.onboardingLoadingDescription}>
+        필요한 그림들을 미리 불러오는 중이에요.
+      </Text>
+      <View style={styles.onboardingProgressTrack}>
+        <Animated.View
+          style={[
+            styles.onboardingProgressIndicator,
+            {
+              transform: [
+                {
+                  translateX: progress.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [-92, 216],
+                  }),
+                },
+              ],
+            },
+          ]}
+        />
+      </View>
+    </View>
   );
 }
 
@@ -652,6 +798,47 @@ const styles = StyleSheet.create({
     marginTop: 36,
     overflow: 'hidden',
     width: 224,
+  },
+  onboardingLoadingDescription: {
+    color: 'rgba(0, 0, 0, 0.48)',
+    fontFamily: 'Cafe24SsurroundAir',
+    fontSize: 15,
+    lineHeight: 22,
+    marginTop: 8,
+    textAlign: 'center',
+  },
+  onboardingLoadingMascot: {
+    height: 156,
+    width: 156,
+  },
+  onboardingLoadingRoot: {
+    alignItems: 'center',
+    backgroundColor: '#FEFBEC',
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 32,
+  },
+  onboardingLoadingTitle: {
+    color: '#2F2416',
+    fontFamily: 'Cafe24Ssurround',
+    fontSize: 24,
+    lineHeight: 32,
+    marginTop: 22,
+    textAlign: 'center',
+  },
+  onboardingProgressIndicator: {
+    backgroundColor: '#FFD21E',
+    borderRadius: 999,
+    height: '100%',
+    width: 92,
+  },
+  onboardingProgressTrack: {
+    backgroundColor: 'rgba(0, 0, 0, 0.08)',
+    borderRadius: 999,
+    height: 8,
+    marginTop: 28,
+    overflow: 'hidden',
+    width: 216,
   },
 });
 

@@ -85,10 +85,10 @@ function WithdrawModal({
 
           <View className="rounded-[40px] bg-white px-2">
             <View className="items-center p-6">
-              <Text className="text-center font-extrabold text-2xl text-black">
+              <Text className="text-center font-cafe text-2xl text-black">
                 정말 탈퇴하시겠습니까?
               </Text>
-              <Text className="mt-3 text-center font-bold text-base leading-6 text-black/40">
+              <Text className="mt-3 text-center font-cafe text-base leading-6 text-black/40">
                 회원 탈퇴 시 모든 프로필 정보와 기록이{'\n'}
                 삭제되며 다시 복구할 수 없어요.
               </Text>
@@ -101,7 +101,7 @@ function WithdrawModal({
                 onPress={onConfirm}
                 disabled={isDeleting}
               >
-                <Text className="font-extrabold text-lg text-white">
+                <Text className="font-cafe text-lg text-white">
                   {isDeleting ? '탈퇴 처리 중...' : '네, 탈퇴할게요'}
                 </Text>
               </Pressable>
@@ -111,7 +111,7 @@ function WithdrawModal({
                 className="items-center rounded-full border border-black/5 bg-background-gray py-5"
                 onPress={onClose}
               >
-                <Text className="font-extrabold text-lg text-black/60">
+                <Text className="font-cafe text-lg text-black/60">
                   아니요, 계속 이용할게요
                 </Text>
               </Pressable>

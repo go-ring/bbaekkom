@@ -152,7 +152,7 @@ function ProfileSettingsScreen({ navigate }: ProfileSettingsScreenProps) {
       <View className="flex-1 bg-white">
         <DetailHeader title="프로필 설정" onBack={() => navigate('Profile')} />
         <View className="flex-1 items-center justify-center px-6">
-          <Text className="text-center font-bold text-base text-black/50">
+          <Text className="text-center font-cafe text-base text-black/50">
             프로필 정보를 불러오는 중이에요...
           </Text>
         </View>
@@ -165,11 +165,11 @@ function ProfileSettingsScreen({ navigate }: ProfileSettingsScreenProps) {
       <View className="flex-1 bg-white">
         <DetailHeader title="프로필 설정" onBack={() => navigate('Profile')} />
         <View className="flex-1 items-center justify-center px-6">
-          <Text className="text-center font-bold text-base text-black/50">
+          <Text className="text-center font-cafe text-base text-black/50">
             설정할 프로필이 없어요.
           </Text>
           <Text
-            className="mt-4 text-center font-bold text-base text-blue-500 underline"
+            className="mt-4 text-center font-cafe text-base text-blue-500 underline"
             onPress={() => navigate('ProfileSelect')}
           >
             프로필 선택 화면으로 가기
@@ -196,16 +196,16 @@ function ProfileSettingsScreen({ navigate }: ProfileSettingsScreenProps) {
           >
             <View>
               <View className="mb-3 bg-white py-4">
-                <Text className="px-8 py-2 font-bold text-lg text-black">
+                <Text className="px-8 py-2 font-cafe text-base text-black">
                   기본 정보
                 </Text>
 
                 <View className="px-8 py-4">
-                  <Text className="mb-2 font-bold text-base text-black/50">
+                  <Text className="mb-2 font-cafe text-base text-black/50">
                     이름
                   </Text>
                   <TextInput
-                    className="rounded-2xl bg-background-base px-5 py-4 font-bold text-lg text-black"
+                    className="rounded-2xl bg-background-base px-5 py-4 font-cafe text-base text-black"
                     maxLength={20}
                     onChangeText={setName}
                     placeholder="아이 이름"
@@ -215,11 +215,11 @@ function ProfileSettingsScreen({ navigate }: ProfileSettingsScreenProps) {
                 </View>
 
                 <View className="px-8 py-4">
-                  <Text className="mb-2 font-bold text-base text-black/50">
+                  <Text className="mb-2 font-cafe text-base text-black/50">
                     생년월일
                   </Text>
                   <TextInput
-                    className="rounded-2xl bg-background-base px-5 py-4 font-bold text-lg text-black"
+                    className="rounded-2xl bg-background-base px-5 py-4 font-cafe text-base text-black"
                     keyboardType="number-pad"
                     maxLength={10}
                     onChangeText={handleBirthDateChange}
@@ -232,7 +232,7 @@ function ProfileSettingsScreen({ navigate }: ProfileSettingsScreenProps) {
                 <View className="mx-8 h-px bg-black/5" />
 
                 <View className="px-8 py-4">
-                  <Text className="mb-2 font-bold text-base text-black/50">
+                  <Text className="mb-2 font-cafe text-base text-black/50">
                     성별
                   </Text>
                   <View className="flex-row gap-3">
@@ -251,7 +251,7 @@ function ProfileSettingsScreen({ navigate }: ProfileSettingsScreenProps) {
               </View>
 
               <View className="bg-white py-4">
-                <Text className="px-8 py-2 font-bold text-lg text-black">
+                <Text className="px-8 py-2 font-cafe text-base text-black">
                   발달 수준
                 </Text>
                 <View className="gap-2 px-8 py-4">
@@ -266,7 +266,7 @@ function ProfileSettingsScreen({ navigate }: ProfileSettingsScreenProps) {
                       }`}
                       onPress={() => setDevelopmentLevel(option.value)}
                     >
-                      <Text className="font-bold text-base text-black/80">
+                      <Text className="font-cafe text-base text-black/80">
                         {option.label}
                       </Text>
                     </Pressable>
@@ -275,7 +275,7 @@ function ProfileSettingsScreen({ navigate }: ProfileSettingsScreenProps) {
               </View>
 
               {errorMessage ? (
-                <Text className="mx-8 mt-4 text-center font-bold text-sm text-error">
+                <Text className="mx-8 mt-4 text-center font-cafe text-sm text-error">
                   {errorMessage}
                 </Text>
               ) : null}
@@ -311,7 +311,7 @@ function SelectionCard({
       onPress={onPress}
     >
       <Text
-        className={`font-bold text-base ${
+        className={`font-cafe text-base ${
           active ? 'text-black' : 'text-black/50'
         }`}
       >

@@ -114,12 +114,16 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
   const [isEndingCurtainVisible, setIsEndingCurtainVisible] = useState(false);
   const [isEndingMascotVisible, setIsEndingMascotVisible] = useState(false);
   const [endingFocusPoint, setEndingFocusPoint] = useState({ x: 0, y: 0 });
-  const [characterFieldOffset, setCharacterFieldOffset] = useState({ x: 0, y: 0 });
+  const [characterFieldOffset, setCharacterFieldOffset] = useState({
+    x: 0,
+    y: 0,
+  });
   const [endingCharacterMessage, setEndingCharacterMessage] = useState(
     ENDING_CHARACTER_MESSAGES[0],
   );
-  const [bubblePopReactionDirection, setBubblePopReactionDirection] =
-    useState<-1 | 1>(1);
+  const [bubblePopReactionDirection, setBubblePopReactionDirection] = useState<
+    -1 | 1
+  >(1);
   const [bubblePopReactionKey, setBubblePopReactionKey] = useState(0);
   const [isBubblePopReacting, setIsBubblePopReacting] = useState(false);
   const [isAtEngagedPosition, setIsAtEngagedPosition] = useState(false);
@@ -229,9 +233,13 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
         )
       : null;
   const remainingTimeText =
-    remainingSeconds !== null ? formatRemainingConversationTime(remainingSeconds) : null;
+    remainingSeconds !== null
+      ? formatRemainingConversationTime(remainingSeconds)
+      : null;
   const activeBubbleTarget =
-    characterFocusMode === 'free' && !isBubblePopReacting && !isEndingConversation
+    characterFocusMode === 'free' &&
+    !isBubblePopReacting &&
+    !isEndingConversation
       ? bubbleTarget?.point
       : null;
   const handleEngagedReached = useCallback(() => {
@@ -262,16 +270,15 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
     getCurrentCharacterSnapshot,
     handleStageLayout,
     stageSize,
-  } =
-    useCharacterStageMotion({
-      characterSize: 224,
-      focusMode: characterFocusMode,
-      interactionTarget: activeBubbleTarget,
-      interactionReachDistance: 144,
-      isPaused: isBubblePopReacting || isEndingConversation,
-      onInteractionTargetReached: handleBubbleTargetReached,
-      onEngagedReached: handleEngagedReached,
-    });
+  } = useCharacterStageMotion({
+    characterSize: 224,
+    focusMode: characterFocusMode,
+    interactionTarget: activeBubbleTarget,
+    interactionReachDistance: 144,
+    isPaused: isBubblePopReacting || isEndingConversation,
+    onInteractionTargetReached: handleBubbleTargetReached,
+    onEngagedReached: handleEngagedReached,
+  });
   stageWidthRef.current = stageSize.width;
   const handleCharacterFieldLayout = useCallback(
     (event: LayoutChangeEvent) => {
@@ -296,8 +303,14 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
   const endingInitialRadius = Math.ceil(
     Math.max(
       Math.hypot(activeEndingFocusPoint.x, activeEndingFocusPoint.y),
-      Math.hypot(stageSize.width - activeEndingFocusPoint.x, activeEndingFocusPoint.y),
-      Math.hypot(activeEndingFocusPoint.x, stageSize.height - activeEndingFocusPoint.y),
+      Math.hypot(
+        stageSize.width - activeEndingFocusPoint.x,
+        activeEndingFocusPoint.y,
+      ),
+      Math.hypot(
+        activeEndingFocusPoint.x,
+        stageSize.height - activeEndingFocusPoint.y,
+      ),
       Math.hypot(
         stageSize.width - activeEndingFocusPoint.x,
         stageSize.height - activeEndingFocusPoint.y,
@@ -770,11 +783,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
   }
 
   const beginConversationEnd = useCallback(async () => {
-    if (
-      !profileId ||
-      !chatSessionId ||
-      isEndingConversation
-    ) {
+    if (!profileId || !chatSessionId || isEndingConversation) {
       return;
     }
 
@@ -920,7 +929,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
       {!isControlsLocked && remainingTimeText ? (
         <View className="absolute left-0 right-0 top-6 z-10 items-center">
           <View className="rounded-full bg-white/90 px-5 py-2 shadow-sm">
-            <Text className="font-extrabold text-base text-black/70">
+            <Text className="text-base font-extrabold text-black/70">
               남은 시간 {remainingTimeText}
             </Text>
           </View>
@@ -928,7 +937,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
       ) : null}
       {connectionStatus === 'reconnecting' ? (
         <View className="mt-4 rounded-2xl bg-white px-5 py-4">
-          <Text className="font-extrabold text-base text-black/45">
+          <Text className="text-base font-extrabold text-black/45">
             다시 연결 중입니다...
           </Text>
         </View>
@@ -987,7 +996,9 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
             laughAnimationKey={laughAnimationKey}
             errorReactionKey={isEndingConversation ? 0 : errorReactionKey}
             errorReactionMessage={CONVERSATION_ERROR_GUIDE_MESSAGE}
-            isListening={!isEndingConversation && isAtEngagedPosition && isSpeechActive}
+            isListening={
+              !isEndingConversation && isAtEngagedPosition && isSpeechActive
+            }
             isThinking={!isEndingConversation && isThinking}
           />
         </Animated.View>
@@ -1053,79 +1064,89 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
           )}
         </View>
       ) : null}
-      
+
       {/* 레이아웃 공간 확보를 위한 투명 flex-1 뷰 */}
       <View className="flex-1" pointerEvents="none" />
 
       {isAwaitingAiResponse && !isEndingConversation ? (
-        <Text className="mb-3 text-center font-bold text-sm text-black/45">
+        <Text className="mb-3 text-center text-sm font-bold text-black/45">
           AI 응답을 기다리고 있어요
         </Text>
       ) : null}
 
       {!isEndingConversation ? (
-        <View className="relative z-20 mb-6 h-28 items-center justify-center">
-          <Pressable
-            accessibilityLabel={
-              isBubbleModeEnabled ? '비눗방울 끄기' : '비눗방울 켜기'
-            }
-            accessibilityRole="button"
-            className={`absolute bottom-0 left-0 h-16 w-16 items-center justify-center rounded-full shadow-sm ${
-              isBubbleModeEnabled
-                ? 'border-2 border-sky-300 bg-sky-100/95'
-                : 'border border-white/70 bg-white/55 opacity-75'
-            }`}
-            disabled={isEndingConversation}
-            onPress={() => setIsBubbleModeEnabled((isEnabled) => !isEnabled)}
-          >
-            <View className="h-11 w-11 items-center justify-center">
-              <BubbleGraphic size={44} />
-              {isBubbleModeEnabled ? (
-                <>
-                  <View className="absolute h-14 w-14 rounded-full border-2 border-sky-300" />
-                  <View className="absolute -right-2 -top-2 h-5 w-5 rounded-full border-2 border-white bg-sky-400" />
-                </>
-              ) : (
-                <View className="absolute h-12 w-12 rounded-full bg-white/35" />
-              )}
+        <View className="relative z-20 mb-6 h-28 w-full items-center justify-center">
+          <View className="w-80 flex-row items-center justify-between">
+            <View className="h-16 w-16 items-center justify-center">
+              <Pressable
+                accessibilityLabel={
+                  isBubbleModeEnabled ? '비눗방울 끄기' : '비눗방울 켜기'
+                }
+                accessibilityRole="button"
+                className={`h-16 w-16 items-center justify-center rounded-full shadow-sm ${
+                  isBubbleModeEnabled
+                    ? 'border-2 border-sky-300 bg-sky-100/95'
+                    : 'border border-white/70 bg-white/55 opacity-75'
+                }`}
+                disabled={isEndingConversation}
+                onPress={() =>
+                  setIsBubbleModeEnabled((isEnabled) => !isEnabled)
+                }
+              >
+                <View className="h-11 w-11 items-center justify-center">
+                  <BubbleGraphic size={44} />
+                  {isBubbleModeEnabled ? (
+                    <>
+                      <View className="absolute h-14 w-14 rounded-full border-2 border-sky-300" />
+                      <View className="absolute -right-2 -top-2 h-5 w-5 rounded-full border-2 border-white bg-sky-400" />
+                    </>
+                  ) : (
+                    <View className="absolute h-12 w-12 rounded-full bg-white/35" />
+                  )}
+                </View>
+              </Pressable>
             </View>
-          </Pressable>
 
-          <Pressable
-            accessibilityLabel={isMonitoring ? '음소거' : '녹음 시작'}
-            accessibilityRole="button"
-            className={`h-24 w-24 items-center justify-center ${
-              isVoiceButtonDisabled ? 'opacity-35' : 'opacity-100'
-            }`}
-            disabled={isVoiceButtonDisabled}
-            onPress={handleVoiceButtonPress}
-          >
-            <Image
-              className="h-28 w-28"
-              resizeMode="contain"
-              source={
-                isMonitoring && !isVoiceButtonDisabled
-                  ? MIC_ICON
-                  : MIC_MUTE_ICON
-              }
-            />
-          </Pressable>
+            <View className="h-24 w-24 items-center justify-center">
+              <Pressable
+                accessibilityLabel={isMonitoring ? '음소거' : '녹음 시작'}
+                accessibilityRole="button"
+                className={`h-24 w-24 items-center justify-center ${
+                  isVoiceButtonDisabled ? 'opacity-35' : 'opacity-100'
+                }`}
+                disabled={isVoiceButtonDisabled}
+                onPress={handleVoiceButtonPress}
+              >
+                <Image
+                  className="h-28 w-28"
+                  resizeMode="contain"
+                  source={
+                    isMonitoring && !isVoiceButtonDisabled
+                      ? MIC_ICON
+                      : MIC_MUTE_ICON
+                  }
+                />
+              </Pressable>
+            </View>
 
-          {!isControlsLocked ? (
-            <Pressable
-              accessibilityLabel="대화 종료"
-              accessibilityRole="button"
-              className="absolute left-1/2 ml-24 h-16 w-16 items-center justify-center"
-              disabled={isEndButtonDisabled}
-              onPress={handleEndConversationPress}
-            >
-              {isEndButtonDisabled ? (
-                <CallEndInactiveIcon height={56} width={56} />
-              ) : (
-                <CallEndIcon height={56} width={56} />
-              )}
-            </Pressable>
-          ) : null}
+            <View className="h-16 w-16 items-center justify-center">
+              {!isControlsLocked ? (
+                <Pressable
+                  accessibilityLabel="대화 종료"
+                  accessibilityRole="button"
+                  className="h-16 w-16 items-center justify-center"
+                  disabled={isEndButtonDisabled}
+                  onPress={handleEndConversationPress}
+                >
+                  {isEndButtonDisabled ? (
+                    <CallEndInactiveIcon height={56} width={56} />
+                  ) : (
+                    <CallEndIcon height={56} width={56} />
+                  )}
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
         </View>
       ) : (
         <View className="mb-6 h-28" pointerEvents="none" />
@@ -1293,8 +1314,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
   },
-  endingMascotContainer: {
-  },
+  endingMascotContainer: {},
 });
 
 function ConversationHistoryModal({

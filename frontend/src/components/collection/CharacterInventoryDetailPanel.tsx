@@ -311,7 +311,7 @@ function CharacterModePanel({
 
   return (
     <View className="flex-1 justify-between">
-      <View className="items-center justify-center pt-2">
+      <View className=" items-center justify-center">
         <Animated.View
           className="items-center justify-center"
           style={idleStyle}
@@ -376,13 +376,13 @@ function CharacterModePanel({
           />
         </View>
 
-        <View className="w-10/12 flex-row items-center gap-2">
+        <View className="mt-4 w-10/12 flex-row items-center gap-2">
           <Pressable
             accessibilityRole="button"
             accessibilityState={{
               disabled: isStartingConversation || !canStartConversation,
             }}
-            className="flex-1 rounded-2xl bg-secondary px-4 py-3 shadow-sm"
+            className="flex-1 rounded-2xl bg-primary px-4 py-3 shadow-sm"
             disabled={isStartingConversation || !canStartConversation}
             onPress={onStartConversationPress}
           >
@@ -392,7 +392,7 @@ function CharacterModePanel({
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            className="min-w-16 rounded-2xl bg-secondary px-3 py-3 shadow-sm"
+            className="min-w-16 rounded-2xl bg-primary px-3 py-3 shadow-sm"
             onPress={onTimerPress}
           >
             <Text className="text-center font-cafe text-xs text-black">

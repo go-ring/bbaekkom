@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   type SharedValue,
@@ -29,7 +29,9 @@ type ConversationLoadingScreenProps = {
   requestedTimerMinutes?: number;
 };
 
-type ConversationStoreSnapshot = ReturnType<typeof useConversationStore.getState>;
+type ConversationStoreSnapshot = ReturnType<
+  typeof useConversationStore.getState
+>;
 type AudioReadinessRecorder = Pick<
   ReturnType<typeof useVADRecorder>,
   'startMonitoring' | 'stopMonitoring'
@@ -40,6 +42,12 @@ const CONVERSATION_LOADING_MIN_MS = 3000;
 const CONVERSATION_SSE_READY_TIMEOUT_MS = 5000;
 const CONVERSATION_AUDIO_READY_SAMPLE_MS = 900;
 const WAKE_UP_ANIMATION_MS = 2200;
+const CONVERSATION_PREPARATION_ERROR_MESSAGE = '앗! 다시 깨워보아요...';
+const CAFE_FONT_FAMILY = Platform.select({
+  ios: 'Cafe24 Ssurround OTF Bold',
+  android: 'Cafe24Ssurround',
+  default: 'Cafe24Ssurround',
+});
 const SURPRISING_IMAGE = require('../../assets/images/conversation/surprising.webp');
 const ZZZ_ITEMS = [
   { delay: 0, size: 18, x: 80 },
@@ -65,7 +73,9 @@ function ConversationLoadingScreen({
   const setConversationCharacter = useConversationStore(
     (state) => state.setConversationCharacter,
   );
-  const conversationCharacter = useConversationStore((state) => state.character);
+  const conversationCharacter = useConversationStore(
+    (state) => state.character,
+  );
   const setConnectionStatus = useConversationStore(
     (state) => state.setConnectionStatus,
   );
@@ -73,9 +83,7 @@ function ConversationLoadingScreen({
     (state) => state.setErrorMessage,
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [, setStatusMessage] = useState(
-    '잠시만 기다려 주세요',
-  );
+  const [, setStatusMessage] = useState('잠시만 기다려 주세요');
   const [retryKey, setRetryKey] = useState(0);
   const [isWakingUp, setIsWakingUp] = useState(false);
   const [faceAssemblyKey, setFaceAssemblyKey] = useState(0);
@@ -210,9 +218,18 @@ function ConversationLoadingScreen({
           setIsWakingUp(true);
           setFaceAssemblyKey((previous) => previous + 1);
           wakeProgress.value = withSequence(
-            withTiming(1, { duration: 180, easing: Easing.out(Easing.back(2.8)) }),
-            withTiming(0.82, { duration: 120, easing: Easing.inOut(Easing.quad) }),
-            withTiming(1, { duration: 180, easing: Easing.out(Easing.back(1.8)) }),
+            withTiming(1, {
+              duration: 180,
+              easing: Easing.out(Easing.back(2.8)),
+            }),
+            withTiming(0.82, {
+              duration: 120,
+              easing: Easing.inOut(Easing.quad),
+            }),
+            withTiming(1, {
+              duration: 180,
+              easing: Easing.out(Easing.back(1.8)),
+            }),
           );
           burstProgress.value = withSequence(
             withTiming(1, { duration: 360, easing: Easing.out(Easing.cubic) }),
@@ -228,12 +245,12 @@ function ConversationLoadingScreen({
         if (!isCancelled && activeAttemptRef.current === attemptId) {
           onReady?.();
         }
-      } catch (error) {
+      } catch {
         if (isCancelled || activeAttemptRef.current !== attemptId) {
           return;
         }
 
-        const nextErrorMessage = getPreparationErrorMessage(error);
+        const nextErrorMessage = getPreparationErrorMessage();
 
         resetConversation();
         setConnectionStatus('error');
@@ -272,7 +289,9 @@ function ConversationLoadingScreen({
     opacity: Math.max(0, 1 - skyProgress.value * 1.2),
     transform: [
       { translateY: breatheProgress.value * 8 - skyProgress.value * 620 },
-      { rotate: `${isWakingUp ? -10 + wakeProgress.value * 20 : -5 + sleepTilt.value * 3}deg` },
+      {
+        rotate: `${isWakingUp ? -10 + wakeProgress.value * 20 : -5 + sleepTilt.value * 3}deg`,
+      },
       { scaleX: 1 + breatheProgress.value * 0.025 + wakeProgress.value * 0.1 },
       { scaleY: 1 - breatheProgress.value * 0.025 + wakeProgress.value * 0.18 },
     ],
@@ -320,17 +339,30 @@ function ConversationLoadingScreen({
         ) : null}
         <Animated.View style={[styles.characterWrap, sleepingCharacterStyle]}>
           <CompositedCharacterArtwork
-            key={displayCharacter?.characterId ?? 'conversation-loading-character'}
+            key={
+              displayCharacter?.characterId ?? 'conversation-loading-character'
+            }
             baseImageUrl={
               (character as CharacterDetail | null | undefined)?.baseImageUrl ??
-              (displayCharacter as CharacterDetail | null | undefined)?.baseImageUrl ??
-              (displayCharacter as CharacterDetail | null | undefined)?.baseImage?.imageUrl ??
+              (displayCharacter as CharacterDetail | null | undefined)
+                ?.baseImageUrl ??
+              (displayCharacter as CharacterDetail | null | undefined)
+                ?.baseImage?.imageUrl ??
               displayCharacter?.characterImageUrl ??
               displayCharacter?.thumbnailImageUrl
             }
-            emotion={(displayCharacter as CharacterDetail | null | undefined)?.defaultEmotion}
-            faceAssets={(displayCharacter as CharacterDetail | null | undefined)?.faceAssets}
-            facePosition={(displayCharacter as CharacterDetail | null | undefined)?.facePosition}
+            emotion={
+              (displayCharacter as CharacterDetail | null | undefined)
+                ?.defaultEmotion
+            }
+            faceAssets={
+              (displayCharacter as CharacterDetail | null | undefined)
+                ?.faceAssets
+            }
+            facePosition={
+              (displayCharacter as CharacterDetail | null | undefined)
+                ?.facePosition
+            }
             animateFaceAssembly={isWakingUp}
             faceAssemblyTriggerKey={faceAssemblyKey}
             hideFaceUntilAssembly
@@ -358,7 +390,9 @@ function ConversationLoadingScreen({
           {isWakingUp ? '번쩍! 친구가 일어났어요' : '친구를 깨우는 중...'}
         </Text>
         {errorMessage ? (
-          <Text style={[styles.subtitle, styles.errorText]}>{errorMessage}</Text>
+          <Text style={[styles.subtitle, styles.errorText]}>
+            {errorMessage}
+          </Text>
         ) : null}
       </Animated.View>
       {errorMessage ? (
@@ -397,7 +431,8 @@ function ZzzBubble({
   y: number;
 }) {
   const zzzStyle = useAnimatedStyle(() => {
-    const delayedProgress = ((progress.value * 2100 - delay + 2100) % 2100) / 2100;
+    const delayedProgress =
+      ((progress.value * 2100 - delay + 2100) % 2100) / 2100;
 
     return {
       opacity:
@@ -496,12 +531,8 @@ function wait(milliseconds: number) {
   });
 }
 
-function getPreparationErrorMessage(error: unknown) {
-  if (error instanceof Error && error.message.trim()) {
-    return error.message;
-  }
-
-  return '대화 준비 중 문제가 발생했어요. 다시 시도해 주세요.';
+function getPreparationErrorMessage() {
+  return CONVERSATION_PREPARATION_ERROR_MESSAGE;
 }
 
 const styles = StyleSheet.create({
@@ -539,8 +570,8 @@ const styles = StyleSheet.create({
   },
   primaryButtonText: {
     color: '#1F2937',
+    fontFamily: CAFE_FONT_FAMILY,
     fontSize: 15,
-    fontWeight: '900',
   },
   screen: {
     alignItems: 'center',
@@ -560,8 +591,8 @@ const styles = StyleSheet.create({
   },
   secondaryButtonText: {
     color: '#FFFFFF',
+    fontFamily: CAFE_FONT_FAMILY,
     fontSize: 15,
-    fontWeight: '900',
   },
   sleepShadow: {
     backgroundColor: 'rgba(0, 0, 0, 0.18)',
@@ -581,19 +612,19 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     color: 'rgba(255, 255, 255, 0.72)',
+    fontFamily: CAFE_FONT_FAMILY,
     fontSize: 16,
-    fontWeight: '800',
     marginTop: 9,
   },
   title: {
     color: '#ffffff',
+    fontFamily: CAFE_FONT_FAMILY,
     fontSize: 28,
-    fontWeight: '900',
   },
   surpriseMark: {
     color: '#111827',
+    fontFamily: CAFE_FONT_FAMILY,
     fontSize: 46,
-    fontWeight: '900',
     lineHeight: 50,
   },
   surprisePop: {
@@ -634,7 +665,7 @@ const styles = StyleSheet.create({
   },
   zzz: {
     color: '#FFFFFF',
-    fontWeight: '900',
+    fontFamily: CAFE_FONT_FAMILY,
     left: 150,
     position: 'absolute',
     textShadowColor: 'rgba(125, 211, 252, 0.8)',

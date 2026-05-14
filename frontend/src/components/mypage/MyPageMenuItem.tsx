@@ -41,7 +41,7 @@ function MyPageMenuItem({
         style={animatedStyle}
       >
         <Text
-          className={`font-bold text-lg ${
+          className={`font-cafe text-base ${
             destructive ? 'text-error' : 'text-black'
           }`}
         >
@@ -49,7 +49,7 @@ function MyPageMenuItem({
         </Text>
         <View className="flex-row items-center">
           {showChevron ? (
-            <Text className="font-light text-2xl leading-7 text-black/30">
+            <Text className="font-cafe text-2xl leading-7 text-black/30">
               〉
             </Text>
           ) : null}

@@ -12,7 +12,20 @@ import type { PinEditModalProps } from '../../types/mypage';
 type PinStep = 'verify' | 'new' | 'confirm';
 
 const PIN_LENGTH = 4;
-const NUMBER_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'backspace'];
+const NUMBER_KEYS = [
+  '1',
+  '2',
+  '3',
+  '4',
+  '5',
+  '6',
+  '7',
+  '8',
+  '9',
+  '',
+  '0',
+  'backspace',
+];
 
 function PinEditModal({
   isVerifying,
@@ -39,7 +52,8 @@ function PinEditModal({
   const translateY = useSharedValue(600);
   const opacity = useSharedValue(0);
 
-  const activePin = step === 'verify' ? currentPin : step === 'new' ? newPin : confirmPin;
+  const activePin =
+    step === 'verify' ? currentPin : step === 'new' ? newPin : confirmPin;
   const isBusy = isStepSubmitting || isVerifying || isSaving;
 
   const stepCopy = useMemo(() => {
@@ -251,10 +265,10 @@ function PinEditModal({
           </View>
 
           <View className="items-center">
-            <Text className="text-center font-extrabold text-2xl text-black">
+            <Text className="text-center font-cafe text-2xl text-black">
               {stepCopy.title}
             </Text>
-            <Text className="mt-3 text-center font-bold text-base text-black/40">
+            <Text className="mt-3 text-center font-cafe text-base text-black/40">
               {stepCopy.description}
             </Text>
 
@@ -270,7 +284,7 @@ function PinEditModal({
             </View>
 
             {errorMessage ? (
-              <Text className="mt-5 text-center font-bold text-sm text-error">
+              <Text className="mt-5 text-center font-cafe text-sm text-error">
                 {errorMessage}
               </Text>
             ) : (
@@ -285,7 +299,9 @@ function PinEditModal({
               <View key={rowIndex} className="flex-row">
                 {row.map((keyValue) => {
                   if (!keyValue) {
-                    return <View key={`blank-${rowIndex}`} className="h-20 flex-1" />;
+                    return (
+                      <View key={`blank-${rowIndex}`} className="h-20 flex-1" />
+                    );
                   }
 
                   const isBackspace = keyValue === 'backspace';
@@ -302,7 +318,7 @@ function PinEditModal({
                           : () => handlePressNumber(keyValue)
                       }
                     >
-                      <Text className="font-light text-4xl text-black">
+                      <Text className="font-cafe text-4xl text-black">
                         {isBackspace ? '⌫' : keyValue}
                       </Text>
                     </Pressable>

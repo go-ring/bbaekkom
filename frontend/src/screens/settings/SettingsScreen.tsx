@@ -173,7 +173,7 @@ function SettingsScreen({ navigate }: SettingsScreenProps) {
       >
         <SettingsSection title="알림">
           <View className="min-h-16 flex-row items-center justify-between bg-white px-8 py-5">
-            <Text className="font-bold text-lg text-black">앱 알림</Text>
+            <Text className="font-cafe text-base text-black">앱 알림</Text>
             <SettingToggle
               value={isNotificationEnabled}
               onValueChange={handleToggleNotification}
@@ -197,8 +197,8 @@ function SettingsScreen({ navigate }: SettingsScreenProps) {
 
         <SettingsSection title="서비스 정보">
           <View className="min-h-16 flex-row items-center justify-between bg-white px-8 py-5">
-            <Text className="font-bold text-lg text-black">앱 버전</Text>
-            <Text className="text-lg text-black/40">v 1.0.0</Text>
+            <Text className="font-cafe text-base text-black">앱 버전</Text>
+            <Text className="font-cafe text-base text-black/40">v 1.0.0</Text>
           </View>
         </SettingsSection>
 
@@ -225,7 +225,9 @@ function SettingsScreen({ navigate }: SettingsScreenProps) {
 function SettingsSection({ title, children }: SettingsSectionProps) {
   return (
     <View className="mb-3 bg-white py-4">
-      <Text className="px-8 py-2 font-bold text-lg text-black/30">{title}</Text>
+      <Text className="px-8 py-2 font-cafe text-base text-black/30">
+        {title}
+      </Text>
       <View>{children}</View>
     </View>
   );
