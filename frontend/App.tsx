@@ -19,6 +19,11 @@ import {
 import BootSplash from 'react-native-bootsplash';
 import { updatePin } from './src/api/profile/updatePin';
 import QueryProvider from './src/app/providers/QueryProvider';
+import {
+  playBackgroundMusic,
+  stopBackgroundMusic,
+  type BackgroundMusicTrack,
+} from './src/audio/backgroundMusic';
 import BottomBar from './src/components/BottomBar';
 import NewUserPinSetupModal from './src/components/auth/NewUserPinSetupModal';
 import ImageUploadModal from './src/components/ImageUploadModal';
@@ -43,7 +48,8 @@ import {
   bootstrapAuthSession,
   markAuthSessionUnauthenticated,
 } from './src/services/authBootstrap';
-import { useAuthStore } from './src/store/useAuthStore';
+import { useAudioSettingsStore } from './src/store/useAudioSettingsStore';
+import { type AuthStatus, useAuthStore } from './src/store/useAuthStore';
 import { useImageUploadModalStore } from './src/store/useImageUploadModalStore';
 import { useObjectPhotoStore } from './src/store/useObjectPhotoStore';
 import type { ReportVisibleMonth } from './src/types/report';
@@ -167,6 +173,13 @@ function AppContent() {
   const setSelectedImage = useObjectPhotoStore(
     (state) => state.setSelectedImage,
   );
+  const loadAudioSettings = useAudioSettingsStore(
+    (state) => state.loadAudioSettings,
+  );
+
+  useEffect(() => {
+    loadAudioSettings().catch(() => undefined);
+  }, [loadAudioSettings]);
 
   useEffect(() => {
     let isMounted = true;
@@ -231,6 +244,22 @@ function AppContent() {
     setSelectedWeeklyReportId(null);
     setSelectedChatSessionId(null);
   }, [activeScreen, authStatus, unauthenticatedReason]);
+
+  useEffect(() => {
+    const nextTrack = getBackgroundMusicTrack({
+      activeScreen,
+      authStatus,
+      isConversationLoading,
+      isStartupReady,
+    });
+
+    if (!nextTrack) {
+      stopBackgroundMusic();
+      return;
+    }
+
+    playBackgroundMusic(nextTrack);
+  }, [activeScreen, authStatus, isConversationLoading, isStartupReady]);
 
   const handleLogin = () => {
     setAuthNoticeMessage('');
@@ -760,6 +789,36 @@ function getVisibleMonth(date: Date): ReportVisibleMonth {
     year: date.getFullYear(),
     month: date.getMonth() + 1,
   };
+}
+
+function getBackgroundMusicTrack({
+  activeScreen,
+  authStatus,
+  isConversationLoading,
+  isStartupReady,
+}: {
+  activeScreen: ScreenName;
+  authStatus: AuthStatus;
+  isConversationLoading: boolean;
+  isStartupReady: boolean;
+}): BackgroundMusicTrack | null {
+  if (
+    !isStartupReady ||
+    authStatus !== 'authenticated' ||
+    activeScreen === 'Login'
+  ) {
+    return null;
+  }
+
+  if (isConversationLoading) {
+    return null;
+  }
+
+  if (activeScreen === 'Conversation') {
+    return 'conversation';
+  }
+
+  return 'main';
 }
 
 const styles = StyleSheet.create({

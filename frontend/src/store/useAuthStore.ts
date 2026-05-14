@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-type AuthStatus = 'checking' | 'authenticated' | 'unauthenticated';
+export type AuthStatus = 'checking' | 'authenticated' | 'unauthenticated';
 export type AuthUnauthenticatedReason = 'expired' | 'manual' | null;
 
 type AuthState = {

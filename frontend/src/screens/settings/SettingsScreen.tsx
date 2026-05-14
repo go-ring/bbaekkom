@@ -9,6 +9,7 @@ import Animated, {
   Easing,
 } from 'react-native-reanimated';
 import type { ApiResponse } from '../../api/api';
+import BackgroundMusicVolumeControl from '../../components/mypage/BackgroundMusicVolumeControl';
 import MyPageMenuItem from '../../components/mypage/MyPageMenuItem';
 import PinEditModal from '../../components/mypage/PinEditModal';
 import SettingToggle from '../../components/mypage/SettingToggle';
@@ -18,6 +19,7 @@ import { useTogglePushNotification } from '../../hooks/mypage/useTogglePushNotif
 import { useUpdatePin } from '../../hooks/mypage/useUpdatePin';
 import { useVerifyPin } from '../../hooks/mypage/useVerifyPin';
 import { useWithdrawAccount } from '../../hooks/mypage/useWithdrawAccount';
+import { useAudioSettingsStore } from '../../store/useAudioSettingsStore';
 import { usePinModalStore } from '../../store/usePinModalStore';
 import type {
   SettingsScreenProps,
@@ -30,6 +32,18 @@ function SettingsScreen({ navigate }: SettingsScreenProps) {
   const closePinModalStore = usePinModalStore((state) => state.close);
   const setPinModalErrorMessage = usePinModalStore(
     (state) => state.setErrorMessage,
+  );
+  const backgroundMusicVolume = useAudioSettingsStore(
+    (state) => state.backgroundMusicVolume,
+  );
+  const backgroundMusicEnabled = useAudioSettingsStore(
+    (state) => state.backgroundMusicEnabled,
+  );
+  const setBackgroundMusicEnabled = useAudioSettingsStore(
+    (state) => state.setBackgroundMusicEnabled,
+  );
+  const setBackgroundMusicVolume = useAudioSettingsStore(
+    (state) => state.setBackgroundMusicVolume,
   );
 
   const opacity = useSharedValue(0);
@@ -179,6 +193,21 @@ function SettingsScreen({ navigate }: SettingsScreenProps) {
               onValueChange={handleToggleNotification}
             />
           </View>
+        </SettingsSection>
+
+        <SettingsSection title="사운드">
+          <View className="min-h-16 flex-row items-center justify-between bg-white px-8 py-5">
+            <Text className="font-bold text-lg text-black">배경음악</Text>
+            <SettingToggle
+              value={backgroundMusicEnabled}
+              onValueChange={setBackgroundMusicEnabled}
+            />
+          </View>
+          <BackgroundMusicVolumeControl
+            disabled={!backgroundMusicEnabled}
+            value={backgroundMusicVolume}
+            onChange={setBackgroundMusicVolume}
+          />
         </SettingsSection>
 
         <SettingsSection title="계정 관리">

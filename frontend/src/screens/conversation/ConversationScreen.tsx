@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Animated,
+  type GestureResponderEvent,
   Image,
   type LayoutChangeEvent,
   type NativeScrollEvent,
@@ -37,6 +38,7 @@ import CallEndIcon from '../../assets/icons/conversation/callEndIcon.svg';
 import CallEndInactiveIcon from '../../assets/icons/conversation/callEndInactiveIcon.svg';
 import LockIcon from '../../assets/icons/conversation/lockIcon.svg';
 import MessageIcon from '../../assets/icons/conversation/messageIcon.svg';
+import SettingIcon from '../../assets/icons/conversation/settingIcon.svg';
 import UnlockIcon from '../../assets/icons/conversation/unlockIcon.svg';
 import PinVerifyModal from '../../components/collection/PinVerifyModal';
 import AnimatedCharacterPreview from '../../components/conversation/AnimatedCharacterPreview';
@@ -45,6 +47,7 @@ import BubblePlayground, {
   type BubbleTarget,
 } from '../../components/conversation/BubblePlayground';
 import ConversationStage from '../../components/conversation/ConversationStage';
+import SettingToggle from '../../components/mypage/SettingToggle';
 import { ChatMessagesLoadingSkeleton } from '../../components/report/ReportLoadingSkeleton';
 import useCharacterStageMotion, {
   DEFAULT_FIELD_TOP_RATIO,
@@ -52,6 +55,7 @@ import useCharacterStageMotion, {
 } from '../../hooks/conversation/useCharacterStageMotion';
 import { useVerifyPin } from '../../hooks/mypage/useVerifyPin';
 import { useVADRecorder } from '../../hooks/useVADRecorder';
+import { useAudioSettingsStore } from '../../store/useAudioSettingsStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useConversationStore } from '../../store/useConversationStore';
 import type {
@@ -97,6 +101,8 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
   const [isSendingVoice, setIsSendingVoice] = useState(false);
   const [isAwaitingAiResponse, setIsAwaitingAiResponse] = useState(false);
   const [isHistoryVisible, setIsHistoryVisible] = useState(false);
+  const [isConversationSettingsVisible, setIsConversationSettingsVisible] =
+    useState(false);
   const [isControlsLocked, setIsControlsLocked] = useState(true);
   const [isPinVerifyModalVisible, setIsPinVerifyModalVisible] = useState(false);
   const [isVoiceMonitoringEnabled, setIsVoiceMonitoringEnabled] =
@@ -138,6 +144,24 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
   const endingMascotProgress = useRef(new Animated.Value(0)).current;
   const endingIrisProgress = useSharedValue(0);
   const accessToken = useAuthStore((state) => state.accessToken);
+  const backgroundMusicEnabled = useAudioSettingsStore(
+    (state) => state.backgroundMusicEnabled,
+  );
+  const backgroundMusicVolume = useAudioSettingsStore(
+    (state) => state.backgroundMusicVolume,
+  );
+  const characterVoiceVolume = useAudioSettingsStore(
+    (state) => state.characterVoiceVolume,
+  );
+  const setBackgroundMusicEnabled = useAudioSettingsStore(
+    (state) => state.setBackgroundMusicEnabled,
+  );
+  const setBackgroundMusicVolume = useAudioSettingsStore(
+    (state) => state.setBackgroundMusicVolume,
+  );
+  const setCharacterVoiceVolume = useAudioSettingsStore(
+    (state) => state.setCharacterVoiceVolume,
+  );
   const profileId = useConversationStore((state) => state.profileId);
   const chatSessionId = useConversationStore((state) => state.chatSessionId);
   const character = useConversationStore((state) => state.character);
@@ -413,6 +437,12 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
       setIsAtEngagedPosition(false);
     }
   }, [characterFocusMode]);
+
+  useEffect(() => {
+    if (isControlsLocked || isEndingConversation) {
+      setIsConversationSettingsVisible(false);
+    }
+  }, [isControlsLocked, isEndingConversation]);
 
   useEffect(() => {
     if (recorderError) {
@@ -897,7 +927,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
 
   return (
     <ConversationStage onLayout={handleCharacterFieldLayout}>
-      <View className="z-20 flex-row items-center justify-between">
+      <View className="z-20 flex-row items-start justify-between">
         <Pressable
           accessibilityLabel={isControlsLocked ? '잠금 해제' : '화면 잠금'}
           accessibilityRole="button"
@@ -913,19 +943,51 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
         </Pressable>
 
         {!isControlsLocked ? (
-          <Pressable
-            accessibilityLabel="대화 기록"
-            accessibilityRole="button"
-            className={`h-16 w-16 items-center justify-center ${
-              canOpenHistory ? 'opacity-100' : 'opacity-35'
-            }`}
-            disabled={!canOpenHistory || isEndingConversation}
-            onPress={() => setIsHistoryVisible(true)}
-          >
-            <MessageIcon height={24} width={24} />
-          </Pressable>
+          <View className="items-center">
+            <Pressable
+              accessibilityLabel="대화 설정"
+              accessibilityRole="button"
+              className={`h-12 w-16 items-center justify-center ${
+                isEndingConversation ? 'opacity-35' : 'opacity-100'
+              }`}
+              disabled={isEndingConversation}
+              onPress={() =>
+                setIsConversationSettingsVisible((isVisible) => !isVisible)
+              }
+            >
+              <SettingIcon height={24} width={24} />
+            </Pressable>
+            <Pressable
+              accessibilityLabel="대화 기록"
+              accessibilityRole="button"
+              className={`h-12 w-16 items-center justify-center ${
+                canOpenHistory ? 'opacity-100' : 'opacity-35'
+              }`}
+              disabled={!canOpenHistory || isEndingConversation}
+              onPress={() => setIsHistoryVisible(true)}
+            >
+              <MessageIcon height={24} width={24} />
+            </Pressable>
+          </View>
         ) : null}
       </View>
+      {isConversationSettingsVisible ? (
+        <>
+          <Pressable
+            accessibilityLabel="대화 설정 닫기"
+            className="absolute inset-0 z-30"
+            onPress={() => setIsConversationSettingsVisible(false)}
+          />
+          <ConversationAudioSettingsPopover
+            backgroundMusicEnabled={backgroundMusicEnabled}
+            backgroundMusicVolume={backgroundMusicVolume}
+            characterVoiceVolume={characterVoiceVolume}
+            onChangeBackgroundMusicEnabled={setBackgroundMusicEnabled}
+            onChangeBackgroundMusicVolume={setBackgroundMusicVolume}
+            onChangeCharacterVoiceVolume={setCharacterVoiceVolume}
+          />
+        </>
+      ) : null}
       {!isControlsLocked && remainingTimeText ? (
         <View className="absolute left-0 right-0 top-6 z-10 items-center">
           <View className="rounded-full bg-white/90 px-5 py-2 shadow-sm">
@@ -1248,6 +1310,24 @@ const styles = StyleSheet.create({
     right: 0,
     top: 0,
   },
+  conversationSettingsPopover: {
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
+    borderColor: 'rgba(255, 255, 255, 0.8)',
+    borderRadius: 18,
+    borderWidth: 1,
+    elevation: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    position: 'absolute',
+    right: 18,
+    shadowColor: '#000000',
+    shadowOffset: { height: 4, width: 0 },
+    shadowOpacity: 0.12,
+    shadowRadius: 12,
+    top: 72,
+    width: 228,
+    zIndex: 35,
+  },
   endingIrisOverlay: {
     borderColor: '#000000',
     position: 'absolute',
@@ -1402,6 +1482,107 @@ function ConversationHistoryModal({
         </View>
       </View>
     </Modal>
+  );
+}
+
+function ConversationAudioSettingsPopover({
+  backgroundMusicEnabled,
+  backgroundMusicVolume,
+  characterVoiceVolume,
+  onChangeBackgroundMusicEnabled,
+  onChangeBackgroundMusicVolume,
+  onChangeCharacterVoiceVolume,
+}: {
+  backgroundMusicEnabled: boolean;
+  backgroundMusicVolume: number;
+  characterVoiceVolume: number;
+  onChangeBackgroundMusicEnabled: (enabled: boolean) => void;
+  onChangeBackgroundMusicVolume: (volume: number) => void;
+  onChangeCharacterVoiceVolume: (volume: number) => void;
+}) {
+  return (
+    <View style={styles.conversationSettingsPopover}>
+      <View className="mb-3 flex-row items-center justify-between">
+        <Text className="font-bold text-base text-black">배경음악</Text>
+        <SettingToggle
+          value={backgroundMusicEnabled}
+          onValueChange={onChangeBackgroundMusicEnabled}
+        />
+      </View>
+
+      <CompactVolumeControl
+        disabled={!backgroundMusicEnabled}
+        label="배경음악"
+        onChange={onChangeBackgroundMusicVolume}
+        value={backgroundMusicVolume}
+      />
+      <View className="mt-4">
+        <CompactVolumeControl
+          label="캐릭터 음량"
+          onChange={onChangeCharacterVoiceVolume}
+          value={characterVoiceVolume}
+        />
+      </View>
+    </View>
+  );
+}
+
+function CompactVolumeControl({
+  disabled = false,
+  label,
+  onChange,
+  value,
+}: {
+  disabled?: boolean;
+  label: string;
+  onChange: (value: number) => void;
+  value: number;
+}) {
+  const [trackWidth, setTrackWidth] = useState(0);
+  const percentage = Math.round(value * 100);
+
+  function handleTrackLayout(event: LayoutChangeEvent) {
+    setTrackWidth(event.nativeEvent.layout.width);
+  }
+
+  function updateValueFromGesture(event: GestureResponderEvent) {
+    if (disabled || !trackWidth) {
+      return;
+    }
+
+    onChange(clampNumber(event.nativeEvent.locationX / trackWidth, 0, 1));
+  }
+
+  return (
+    <View className={disabled ? 'opacity-45' : 'opacity-100'}>
+      <View className="mb-2 flex-row items-center justify-between">
+        <Text className="font-bold text-sm text-black/70">{label}</Text>
+        <Text className="font-bold text-xs text-black/40">{percentage}%</Text>
+      </View>
+      <View
+        className="h-8 justify-center"
+        onLayout={handleTrackLayout}
+        onMoveShouldSetResponder={() => !disabled}
+        onResponderGrant={updateValueFromGesture}
+        onResponderMove={updateValueFromGesture}
+        onStartShouldSetResponder={() => !disabled}
+      >
+        <View className="h-2 overflow-hidden rounded-full bg-black/10">
+          <View
+            className="h-full rounded-full bg-primary"
+            style={{ width: `${percentage}%` }}
+          />
+        </View>
+        <View
+          className="absolute h-5 w-5 rounded-full border-2 border-white bg-primary shadow-sm"
+          pointerEvents="none"
+          style={{
+            left: `${percentage}%`,
+            marginLeft: -10,
+          }}
+        />
+      </View>
+    </View>
   );
 }
 

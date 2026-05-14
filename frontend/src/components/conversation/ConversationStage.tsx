@@ -20,7 +20,7 @@ function ConversationStage({ children, onLayout }: ConversationStageProps) {
 
   return (
     <ImageBackground
-      className="flex-1 px-6 py-8"
+      className="flex-1 px-6 py-6"
       onLayout={onLayout}
       onLoadEnd={() => setIsBackgroundLoaded(true)}
       onLoadStart={() => setIsBackgroundLoaded(false)}
