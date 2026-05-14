@@ -5,6 +5,7 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
+import RightArrowIcon from '../../assets/icons/arrow/rightArrowIcon.svg';
 import type { MyPageMenuItemProps } from '../../types/mypage';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
@@ -47,11 +48,9 @@ function MyPageMenuItem({
         >
           {label}
         </Text>
-        <View className="flex-row items-center">
+        <View className="h-6 w-6 items-center justify-center">
           {showChevron ? (
-            <Text className="font-cafe text-2xl leading-7 text-black/30">
-              〉
-            </Text>
+            <RightArrowIcon height={20} opacity={0.3} width={20} />
           ) : null}
         </View>
       </AnimatedPressable>

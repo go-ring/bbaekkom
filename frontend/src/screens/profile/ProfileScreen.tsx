@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo } from 'react';
 import axios from 'axios';
-import { Alert, Pressable, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, Text, View } from 'react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -15,6 +15,8 @@ import { useLogout } from '../../hooks/mypage/useLogout';
 import { useProfileDetail } from '../../hooks/mypage/useProfileDetail';
 import { useSelectedProfile } from '../../hooks/profile/useSelectedProfile';
 import type { ProfileColorTone, ProfileScreenProps } from '../../types/mypage';
+
+const BUG_REPORT_URL = 'https://naver.me/50B2ePqx';
 
 function ProfileScreen({ navigate }: ProfileScreenProps) {
   const opacity = useSharedValue(0);
@@ -80,6 +82,15 @@ function ProfileScreen({ navigate }: ProfileScreenProps) {
           ),
         );
       },
+    });
+  };
+
+  const handleBugReport = () => {
+    Linking.openURL(BUG_REPORT_URL).catch(() => {
+      Alert.alert(
+        '버그 제보하기',
+        '버그 제보 페이지를 열지 못했어요. 잠시 후 다시 시도해주세요.',
+      );
     });
   };
 
@@ -199,6 +210,11 @@ function ProfileScreen({ navigate }: ProfileScreenProps) {
               label={logoutMutation.isPending ? '로그아웃 중...' : '로그아웃'}
               onPress={logoutMutation.isPending ? undefined : handleLogout}
               destructive
+            />
+            <MyPageMenuItem
+              label="버그 제보하기"
+              onPress={handleBugReport}
+              showChevron
             />
           </View>
         </View>
