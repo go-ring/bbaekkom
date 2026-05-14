@@ -132,7 +132,7 @@ export default function ProfileSelectScreen({
 
         <View className="items-center">
           <Animated.Image
-            source={require('../../assets/images/mascot/mascot-fire-wave.png')}
+            source={require('../../assets/images/mascot/mascot-fire-wave.webp')}
             className="mt-3 h-48 w-48"
             resizeMode="contain"
             style={mascotAnimatedStyle}

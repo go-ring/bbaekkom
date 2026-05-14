@@ -94,7 +94,6 @@ const STARTUP_IMAGE_ASSETS: ImageSourcePropType[] = [
   require('./src/assets/images/webp/auth/loginImage.webp'),
   require('./src/assets/images/webp/collection/backgound.webp'),
   ...ONBOARDING_IMAGE_ASSETS,
-  require('./src/assets/images/mascot/mascot-fire-wave.png'),
   require('./src/assets/images/mascot/bear-book.webp'),
   require('./src/assets/images/mascot/happy_bbaekkom.webp'),
   require('./src/assets/images/mascot/mascot-fire-wave.webp'),
