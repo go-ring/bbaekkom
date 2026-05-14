@@ -38,6 +38,7 @@ for logger_name in [
     "app.domains.chat.service",
     "app.domains.chat.summary",
     "app.core.model_preload",
+    "app.domains.tts.service",
     "app.domains.character_generation.service",
     "app.domains.character_persona.service",
     "app.domains.vision_detector.service",
