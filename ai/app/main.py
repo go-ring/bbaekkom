@@ -35,7 +35,10 @@ for logger_name in [
     "app.domains.chat.generation",
     "app.domains.chat.service",
     "app.domains.chat.summary",
+    "app.domains.character_generation.service",
+    "app.domains.character_persona.service",
     "app.domains.vision_detector.service",
+    "app.domains.vision_generator.service",
     "app.domains.vision_generator.background_removal",
     "app.domains.vision_generator.face_parts",
 ]:
