@@ -38,6 +38,17 @@ async def synthesize_speech(request: TtsSynthesizeRequest) -> TtsSynthesizeRespo
     voice_name = profile.voice_name
     style_prompt = profile.style_prompt
     _validate_input_size(text=text, prompt=style_prompt)
+    logger.info(
+        "TTS request payload",
+        extra={
+            "chat_session_id": request.chat_session_id,
+            "voice_name": voice_name,
+            "text": text,
+            "text_len": len(text.encode("utf-8")),
+            "style_prompt": style_prompt,
+            "style_prompt_len": len(style_prompt.encode("utf-8")) if style_prompt else 0,
+        },
+    )
 
     try:
         audio_content = await asyncio.to_thread(

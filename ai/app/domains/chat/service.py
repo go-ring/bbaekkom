@@ -98,6 +98,7 @@ async def process_chat_message(
             TtsSynthesizeRequest(
                 text=generation.text,
                 voiceType=context.character.voice_type,
+                chatSessionId=chat_session_id,
             )
         )
         tts_latency_ms = _elapsed_ms(tts_start_time)

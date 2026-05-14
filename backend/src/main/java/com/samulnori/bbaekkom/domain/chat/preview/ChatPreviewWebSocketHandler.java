@@ -77,15 +77,6 @@ public class ChatPreviewWebSocketHandler extends BinaryWebSocketHandler {
             PreviewSessionState state = new PreviewSessionState(session, validatedSession);
             sessions.put(session.getId(), state);
             connectAiWebSocket(state);
-            sendJson(session, Map.of(
-                    "type", "connected",
-                    "data", Map.of("chatSessionId", validatedSession.encodedChatSessionId())));
-            sendJson(session, Map.of(
-                    "type", "listening",
-                    "data", Map.of("chatSessionId", validatedSession.encodedChatSessionId())));
-            log.info(
-                    "Chat preview websocket connected - chatSessionId: {}",
-                    validatedSession.chatSessionId());
         } catch (BbaekkomException e) {
             sendError(session, e.getErrorCode().name(), e.getMessage());
             session.close(CloseStatus.POLICY_VIOLATION);
@@ -189,6 +180,7 @@ public class ChatPreviewWebSocketHandler extends BinaryWebSocketHandler {
                         return;
                     }
                     state.aiWebSocket = webSocket;
+                    notifyClientConnected(state);
                     flushPendingMessages(state);
                 });
     }
@@ -304,6 +296,30 @@ public class ChatPreviewWebSocketHandler extends BinaryWebSocketHandler {
         }
     }
 
+    private void notifyClientConnected(PreviewSessionState state) {
+        if (state.clientReadyNotified || !state.clientSession.isOpen()) {
+            return;
+        }
+
+        try {
+            sendJson(state.clientSession, Map.of(
+                    "type", "connected",
+                    "data", Map.of("chatSessionId", state.validatedSession.encodedChatSessionId())));
+            sendJson(state.clientSession, Map.of(
+                    "type", "listening",
+                    "data", Map.of("chatSessionId", state.validatedSession.encodedChatSessionId())));
+            state.clientReadyNotified = true;
+            log.info(
+                    "Chat preview websocket connected - chatSessionId: {}",
+                    state.validatedSession.chatSessionId());
+        } catch (IOException e) {
+            log.debug(
+                    "Preview websocket ready event send failed - chatSessionId: {}",
+                    state.validatedSession.chatSessionId(),
+                    e);
+        }
+    }
+
     private URI createAiPreviewUri(Long chatSessionId) {
         String baseUrl = aiClientProperties.getBaseUrl()
                 .replaceFirst("^http:", "ws:")
@@ -405,6 +421,7 @@ public class ChatPreviewWebSocketHandler extends BinaryWebSocketHandler {
         private final Object sendLock = new Object();
         private volatile WebSocket aiWebSocket;
         private volatile boolean aiClosed;
+        private volatile boolean clientReadyNotified;
         private CompletableFuture<Void> sendChain = CompletableFuture.completedFuture(null);
 
         private PreviewSessionState(

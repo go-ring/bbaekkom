@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Alert,
+  PermissionsAndroid,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import Animated, {
   Easing,
   type SharedValue,
@@ -53,8 +61,8 @@ const inFlightStartConversationByKey = new Map<
 
 const CHARACTER_SIZE = 244;
 const CONVERSATION_LOADING_MIN_MS = 3000;
-const CONVERSATION_SSE_READY_TIMEOUT_MS = 5000;
-const CONVERSATION_PREVIEW_WS_READY_TIMEOUT_MS = 5000;
+const CONVERSATION_SSE_READY_TIMEOUT_MS = 8000;
+const CONVERSATION_PREVIEW_WS_READY_TIMEOUT_MS = 8000;
 const CONVERSATION_AUDIO_READY_SAMPLE_MS = 900;
 const WAKE_UP_ANIMATION_MS = 2200;
 const CONVERSATION_PREPARATION_ERROR_MESSAGE = '앗! 다시 깨워보아요...';
@@ -106,6 +114,7 @@ function ConversationLoadingScreen({
   const activePreparationKeyRef = useRef<string | null>(null);
   const hasPreparedConnectionsRef = useRef(false);
   const onReadyRef = useRef(onReady);
+  const onCancelRef = useRef(onCancel);
   const breatheProgress = useSharedValue(0);
   const sleepTilt = useSharedValue(0);
   const zzzProgress = useSharedValue(0);
@@ -127,6 +136,10 @@ function ConversationLoadingScreen({
   useEffect(() => {
     onReadyRef.current = onReady;
   }, [onReady]);
+
+  useEffect(() => {
+    onCancelRef.current = onCancel;
+  }, [onCancel]);
 
   useEffect(() => {
     breatheProgress.value = withRepeat(
@@ -202,6 +215,27 @@ function ConversationLoadingScreen({
         setErrorMessage(null);
         setConversationErrorMessage(null);
         setConversationCharacter(null);
+        setStatusMessage('마이크를 준비하고 있어요.');
+
+        const microphoneReady = await ensureMicrophonePermission();
+
+        if (isCancelled || activeAttemptRef.current !== attemptId) {
+          return;
+        }
+
+        if (!microphoneReady) {
+          const permissionMessage = '대화를 시작하려면 마이크 권한이 필요해요.';
+          console.warn('[ConversationLoading] microphone permission denied before session creation');
+          setConversationErrorMessage(permissionMessage);
+          setErrorMessage(permissionMessage);
+          Alert.alert('마이크 권한이 필요해요', permissionMessage, [
+            {
+              text: '확인',
+              onPress: () => onCancelRef.current?.(),
+            },
+          ]);
+          return;
+        }
         setStatusMessage('대화방을 준비하고 있어요');
 
         const conversation = await startConversationOnce(preparationKey, () =>
@@ -232,21 +266,30 @@ function ConversationLoadingScreen({
         setStatusMessage('친구와 연결하고 있어요');
 
         const readinessResults = await Promise.allSettled([
-          waitForConversationSseReady({
-            accessToken,
-            chatSessionId: conversation.chatSessionId,
-            profileId,
-            setConnectionStatus,
-            setConversationCharacter,
-          }),
-          waitForConversationPreviewReady({
-            accessToken,
-            chatSessionId: conversation.chatSessionId,
-            profileId,
-          }),
-          sampleAudioReadiness(
-            { startMonitoring, stopMonitoring },
-            setStatusMessage,
+          withReadinessLogging(
+            'sse',
+            waitForConversationSseReady({
+              accessToken,
+              chatSessionId: conversation.chatSessionId,
+              profileId,
+              setConnectionStatus,
+              setConversationCharacter,
+            }),
+          ),
+          withReadinessLogging(
+            'preview',
+            waitForConversationPreviewReady({
+              accessToken,
+              chatSessionId: conversation.chatSessionId,
+              profileId,
+            }),
+          ),
+          withReadinessLogging(
+            'audio',
+            sampleAudioReadiness(
+              { startMonitoring, stopMonitoring },
+              setStatusMessage,
+            ),
           ),
         ]);
         const readinessError = readinessResults.find(
@@ -547,6 +590,41 @@ function ZzzBubble({
       Z
     </Animated.Text>
   );
+}
+
+async function ensureMicrophonePermission() {
+  if (Platform.OS !== 'android') {
+    return true;
+  }
+
+  const permission = PermissionsAndroid.PERMISSIONS.RECORD_AUDIO;
+  const alreadyGranted = await PermissionsAndroid.check(permission);
+  if (alreadyGranted) {
+    return true;
+  }
+
+  const result = await PermissionsAndroid.request(permission, {
+    title: '마이크 권한이 필요해요',
+    message: '캐릭터와 대화하려면 마이크 권한이 필요해요.',
+    buttonPositive: '허용',
+    buttonNegative: '취소',
+  });
+
+  return result === PermissionsAndroid.RESULTS.GRANTED;
+}
+
+async function withReadinessLogging<T>(label: string, task: Promise<T>) {
+  try {
+    const result = await task;
+    console.info(`[ConversationLoading] ${label} readiness ready`);
+    return result;
+  } catch (error) {
+    console.warn(
+      `[ConversationLoading] ${label} readiness failed`,
+      error instanceof Error ? error.message : error,
+    );
+    throw error;
+  }
 }
 
 function waitForConversationSseReady({
