@@ -101,6 +101,16 @@ async def process_chat_message(
             )
         )
         tts_latency_ms = _elapsed_ms(tts_start_time)
+        logger.info(
+            "Chat TTS selected - chatSessionId=%s characterId=%s requestedVoiceType=%s resolvedVoiceType=%s voiceName=%s ttsMs=%s textLength=%s",
+            chat_session_id,
+            context.character.character_id,
+            context.character.voice_type,
+            tts_response.data.voice_type,
+            tts_response.data.voice_name,
+            tts_latency_ms,
+            len(generation.text),
+        )
 
         saved_messages = await insert_processed_chat_messages(
             db=db,
