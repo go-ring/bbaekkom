@@ -21,6 +21,7 @@ import { updatePin } from './src/api/profile/updatePin';
 import QueryProvider from './src/app/providers/QueryProvider';
 import {
   playBackgroundMusic,
+  preloadBackgroundMusicAssets,
   stopBackgroundMusic,
   type BackgroundMusicTrack,
 } from './src/audio/backgroundMusic';
@@ -189,6 +190,7 @@ function AppContent() {
         const [result] = await Promise.all([
           bootstrapAuthSession(),
           preloadImageAssets(STARTUP_IMAGE_ASSETS),
+          preloadBackgroundMusicAssets(),
         ]);
 
         if (!isMounted) {

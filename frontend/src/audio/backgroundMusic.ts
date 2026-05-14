@@ -6,6 +6,7 @@ const TRACK_FILES: Record<BackgroundMusicTrack, string> = {
   conversation: 'conversation_bgm.mp3',
   main: 'main_bgm.mp3',
 };
+const BACKGROUND_MUSIC_TRACKS: BackgroundMusicTrack[] = ['main', 'conversation'];
 
 const MAX_DUCKED_VOLUME = 0.4;
 const DUCKED_VOLUME_RATIO = 0.6;
@@ -27,6 +28,24 @@ let playbackCycleId = 0;
 let transitionId = 0;
 
 Sound.setCategory('Playback', true);
+
+export async function preloadBackgroundMusicAssets() {
+  await Promise.allSettled(
+    BACKGROUND_MUSIC_TRACKS.map(
+      (track) =>
+        new Promise<void>((resolve) => {
+          const sound = new Sound(
+            TRACK_FILES[track],
+            Sound.MAIN_BUNDLE,
+            () => {
+              sound.release();
+              resolve();
+            },
+          );
+        }),
+    ),
+  );
+}
 
 export function playBackgroundMusic(track: BackgroundMusicTrack) {
   requestedTrack = track;
