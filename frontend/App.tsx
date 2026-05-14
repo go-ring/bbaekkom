@@ -1032,12 +1032,8 @@ function getBackgroundMusicTrack({
     return null;
   }
 
-  if (isConversationLoading) {
+  if (isConversationLoading || activeScreen === 'Conversation') {
     return null;
-  }
-
-  if (activeScreen === 'Conversation') {
-    return 'conversation';
   }
 
   return 'main';

@@ -181,20 +181,8 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
   const endingMascotProgress = useRef(new Animated.Value(0)).current;
   const endingIrisProgress = useSharedValue(0);
   const accessToken = useAuthStore((state) => state.accessToken);
-  const backgroundMusicEnabled = useAudioSettingsStore(
-    (state) => state.backgroundMusicEnabled,
-  );
-  const backgroundMusicVolume = useAudioSettingsStore(
-    (state) => state.backgroundMusicVolume,
-  );
   const characterVoiceVolume = useAudioSettingsStore(
     (state) => state.characterVoiceVolume,
-  );
-  const setBackgroundMusicEnabled = useAudioSettingsStore(
-    (state) => state.setBackgroundMusicEnabled,
-  );
-  const setBackgroundMusicVolume = useAudioSettingsStore(
-    (state) => state.setBackgroundMusicVolume,
   );
   const setCharacterVoiceVolume = useAudioSettingsStore(
     (state) => state.setCharacterVoiceVolume,
@@ -1313,11 +1301,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
             onPress={() => setIsConversationSettingsVisible(false)}
           />
           <ConversationAudioSettingsPopover
-            backgroundMusicEnabled={backgroundMusicEnabled}
-            backgroundMusicVolume={backgroundMusicVolume}
             characterVoiceVolume={characterVoiceVolume}
-            onChangeBackgroundMusicEnabled={setBackgroundMusicEnabled}
-            onChangeBackgroundMusicVolume={setBackgroundMusicVolume}
             onChangeCharacterVoiceVolume={setCharacterVoiceVolume}
           />
         </>
@@ -2172,22 +2156,15 @@ function ConversationHistoryModal({
 }
 
 function ConversationAudioSettingsPopover({
-  backgroundMusicEnabled,
-  backgroundMusicVolume,
   characterVoiceVolume,
-  onChangeBackgroundMusicEnabled,
-  onChangeBackgroundMusicVolume,
   onChangeCharacterVoiceVolume,
 }: {
-  backgroundMusicEnabled: boolean;
-  backgroundMusicVolume: number;
   characterVoiceVolume: number;
-  onChangeBackgroundMusicEnabled: (enabled: boolean) => void;
-  onChangeBackgroundMusicVolume: (volume: number) => void;
   onChangeCharacterVoiceVolume: (volume: number) => void;
 }) {
   return (
     <View style={styles.conversationSettingsPopover}>
+      {/*
       <View className="mb-3 flex-row items-center justify-between">
         <Text className="font-bold text-base text-black">배경음악</Text>
         <SettingToggle
@@ -2202,6 +2179,7 @@ function ConversationAudioSettingsPopover({
         onChange={onChangeBackgroundMusicVolume}
         value={backgroundMusicVolume}
       />
+      */}
       <View className="mt-4">
         <CompactVolumeControl
           label="캐릭터 음량"
