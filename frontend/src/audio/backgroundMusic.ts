@@ -130,6 +130,12 @@ export function stopBackgroundMusic() {
   fadeOutAndStopCurrentSound();
 }
 
+export function stopBackgroundMusicImmediately() {
+  requestedTrack = null;
+  transitionId += 1;
+  stopCurrentSoundImmediately();
+}
+
 function fadeOutAndStopCurrentSound() {
   const nextTransitionId = transitionId + 1;
   transitionId = nextTransitionId;

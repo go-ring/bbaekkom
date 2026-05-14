@@ -1,13 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Animated,
+  AppState,
+  type AppStateStatus,
+  BackHandler,
   Easing,
   Image,
+  Platform,
   type ImageSourcePropType,
   StatusBar,
   StyleSheet,
   Text,
+  ToastAndroid,
   View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -23,6 +28,7 @@ import {
   playBackgroundMusic,
   preloadBackgroundMusicAssets,
   stopBackgroundMusic,
+  stopBackgroundMusicImmediately,
   type BackgroundMusicTrack,
 } from './src/audio/backgroundMusic';
 import BottomBar from './src/components/BottomBar';
@@ -30,6 +36,7 @@ import NewUserPinSetupModal from './src/components/auth/NewUserPinSetupModal';
 import ImageUploadModal from './src/components/ImageUploadModal';
 import { initializeGoogleSignIn } from './src/lib/google';
 import { initializeKakao } from './src/lib/kakao';
+import { setKeepScreenAwakeEnabled } from './src/native/keepAwake';
 import LoginScreen from './src/screens/auth/LoginScreen';
 import CollectionScreen from './src/screens/collection/CollectionScreen';
 import ConversationScreen from './src/screens/conversation/ConversationScreen';
@@ -75,6 +82,13 @@ const ONBOARDING_IMAGE_ASSETS: ImageSourcePropType[] = [
   ONBOARDING_LOADING_MASCOT,
 ];
 const ONBOARDING_LOADING_MIN_MS = 700;
+const APP_EXIT_BACK_PRESS_INTERVAL_MS = 2000;
+const ROOT_BACK_EXIT_SCREENS: ScreenName[] = [
+  'Home',
+  'Collection',
+  'Report',
+  'Profile',
+];
 const STARTUP_IMAGE_ASSETS: ImageSourcePropType[] = [
   BOOTSPLASH_LOGO,
   require('./src/assets/images/conversation/micIcon.png'),
@@ -140,6 +154,9 @@ function App() {
 
 function AppContent() {
   const [isStartupReady, setIsStartupReady] = useState(false);
+  const [isAppForeground, setIsAppForeground] = useState(
+    AppState.currentState === 'active',
+  );
   const [needsPinSetup, setNeedsPinSetup] = useState(false);
   const [isPinSaving, setIsPinSaving] = useState(false);
   const [pinErrorMessage, setPinErrorMessage] = useState('');
@@ -161,6 +178,10 @@ function AppContent() {
   const [isConversationLoading, setIsConversationLoading] = useState(false);
   const [isOnboardingPreparing, setIsOnboardingPreparing] = useState(false);
   const onboardingPrepareAttemptRef = useRef(0);
+  const lastRootBackPressAtRef = useRef(0);
+  const rootBackPressResetTimeoutRef = useRef<ReturnType<
+    typeof setTimeout
+  > | null>(null);
   const authStatus = useAuthStore((state) => state.authStatus);
   const unauthenticatedReason = useAuthStore(
     (state) => state.unauthenticatedReason,
@@ -181,6 +202,62 @@ function AppContent() {
   useEffect(() => {
     loadAudioSettings().catch(() => undefined);
   }, [loadAudioSettings]);
+
+  useEffect(() => {
+    const handleAppBackground = () => {
+      setIsAppForeground(false);
+      setKeepScreenAwakeEnabled(false);
+      stopBackgroundMusicImmediately();
+    };
+
+    const handleAppStateChange = (nextAppState: AppStateStatus) => {
+      if (nextAppState === 'active') {
+        setIsAppForeground(true);
+        return;
+      }
+
+      handleAppBackground();
+    };
+
+    const appStateSubscription = AppState.addEventListener(
+      'change',
+      handleAppStateChange,
+    );
+    const appBlurSubscription = AppState.addEventListener(
+      'blur',
+      handleAppBackground,
+    );
+    const appFocusSubscription = AppState.addEventListener('focus', () => {
+      if (AppState.currentState === 'active') {
+        setIsAppForeground(true);
+      }
+    });
+
+    return () => {
+      appStateSubscription.remove();
+      appBlurSubscription.remove();
+      appFocusSubscription.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    lastRootBackPressAtRef.current = 0;
+
+    if (rootBackPressResetTimeoutRef.current) {
+      clearTimeout(rootBackPressResetTimeoutRef.current);
+      rootBackPressResetTimeoutRef.current = null;
+    }
+  }, [activeScreen]);
+
+  useEffect(() => {
+    setKeepScreenAwakeEnabled(
+      isAppForeground && activeScreen === 'Conversation',
+    );
+
+    return () => {
+      setKeepScreenAwakeEnabled(false);
+    };
+  }, [activeScreen, isAppForeground]);
 
   useEffect(() => {
     let isMounted = true;
@@ -248,6 +325,11 @@ function AppContent() {
   }, [activeScreen, authStatus, unauthenticatedReason]);
 
   useEffect(() => {
+    if (!isAppForeground) {
+      stopBackgroundMusicImmediately();
+      return;
+    }
+
     const nextTrack = getBackgroundMusicTrack({
       activeScreen,
       authStatus,
@@ -261,7 +343,13 @@ function AppContent() {
     }
 
     playBackgroundMusic(nextTrack);
-  }, [activeScreen, authStatus, isConversationLoading, isStartupReady]);
+  }, [
+    activeScreen,
+    authStatus,
+    isAppForeground,
+    isConversationLoading,
+    isStartupReady,
+  ]);
 
   const handleLogin = () => {
     setAuthNoticeMessage('');
@@ -269,50 +357,172 @@ function AppContent() {
     setActiveScreen('ProfileSelect');
   };
 
-  const prepareProfileOnboarding = async (fromScreen: ScreenName) => {
-    const attemptId = onboardingPrepareAttemptRef.current + 1;
-    onboardingPrepareAttemptRef.current = attemptId;
+  const prepareProfileOnboarding = useCallback(
+    async (fromScreen: ScreenName) => {
+      const attemptId = onboardingPrepareAttemptRef.current + 1;
+      onboardingPrepareAttemptRef.current = attemptId;
 
-    setPreviousScreen(fromScreen);
-    setIsConversationLoading(false);
-    setIsOnboardingPreparing(true);
+      setPreviousScreen(fromScreen);
+      setIsConversationLoading(false);
+      setIsOnboardingPreparing(true);
 
-    await wait(ONBOARDING_LOADING_MIN_MS);
+      await wait(ONBOARDING_LOADING_MIN_MS);
 
-    if (onboardingPrepareAttemptRef.current !== attemptId) {
-      return;
-    }
+      if (onboardingPrepareAttemptRef.current !== attemptId) {
+        return;
+      }
 
-    setActiveScreen('ProfileOnboarding');
-    setIsOnboardingPreparing(false);
-  };
+      setActiveScreen('ProfileOnboarding');
+      setIsOnboardingPreparing(false);
+    },
+    [],
+  );
 
-  const navigate = (screen: ScreenName) => {
-    if (authStatus !== 'authenticated' && screen !== 'Login') {
+  const navigate = useCallback(
+    (screen: ScreenName) => {
+      if (authStatus !== 'authenticated' && screen !== 'Login') {
+        setPreviousScreen(activeScreen);
+        setActiveScreen('Login');
+        return;
+      }
+
+      if (screen === 'ProfileOnboarding') {
+        prepareProfileOnboarding(activeScreen).catch(() => undefined);
+        return;
+      }
+
+      onboardingPrepareAttemptRef.current += 1;
+      setIsOnboardingPreparing(false);
       setPreviousScreen(activeScreen);
-      setActiveScreen('Login');
-      return;
-    }
+      setIsConversationLoading(false);
+      setActiveScreen(screen);
+    },
+    [activeScreen, authStatus, prepareProfileOnboarding],
+  );
 
-    if (screen === 'ProfileOnboarding') {
-      void prepareProfileOnboarding(activeScreen);
-      return;
-    }
-
-    onboardingPrepareAttemptRef.current += 1;
-    setIsOnboardingPreparing(false);
-    setPreviousScreen(activeScreen);
-    setIsConversationLoading(false);
-    setActiveScreen(screen);
-  };
-
-  const goBack = () => {
+  const goBack = useCallback(() => {
     navigate(
       previousScreen && previousScreen !== 'Login' ? previousScreen : 'Profile',
     );
-  };
+  }, [navigate, previousScreen]);
   const canGoBackFromProfileSelect =
     previousScreen !== null && previousScreen !== 'Login';
+
+  useEffect(() => {
+    const handleRootBackExitPress = () => {
+      const now = Date.now();
+
+      if (
+        now - lastRootBackPressAtRef.current <=
+        APP_EXIT_BACK_PRESS_INTERVAL_MS
+      ) {
+        stopBackgroundMusicImmediately();
+        BackHandler.exitApp();
+        return;
+      }
+
+      lastRootBackPressAtRef.current = now;
+
+      if (Platform.OS === 'android') {
+        ToastAndroid.show(
+          '한 번 더 누르면 앱이 종료됩니다.',
+          ToastAndroid.SHORT,
+        );
+      }
+
+      if (rootBackPressResetTimeoutRef.current) {
+        clearTimeout(rootBackPressResetTimeoutRef.current);
+      }
+
+      rootBackPressResetTimeoutRef.current = setTimeout(() => {
+        lastRootBackPressAtRef.current = 0;
+        rootBackPressResetTimeoutRef.current = null;
+      }, APP_EXIT_BACK_PRESS_INTERVAL_MS);
+    };
+
+    const handleHardwareBackPress = () => {
+      if (!isStartupReady || authStatus === 'checking') {
+        return true;
+      }
+
+      if (isImageUploadModalOpen) {
+        closeImageUploadModal();
+        return true;
+      }
+
+      if (needsPinSetup || isPinSaving || isOnboardingPreparing) {
+        return true;
+      }
+
+      if (ROOT_BACK_EXIT_SCREENS.includes(activeScreen)) {
+        handleRootBackExitPress();
+        return true;
+      }
+
+      switch (activeScreen) {
+        case 'Conversation':
+        case 'ObjectPhotoConfirm':
+          navigate('Home');
+          return true;
+        case 'ObjectInAppCamera':
+          navigate(cameraBackScreen);
+          return true;
+        case 'WeeklyReportDetail':
+        case 'ChatReportDetail':
+          navigate('Report');
+          return true;
+        case 'ChatDetail':
+          navigate('ChatReportDetail');
+          return true;
+        case 'ProfileSettings':
+        case 'Settings':
+          navigate('Profile');
+          return true;
+        case 'ProfileOnboarding':
+          navigate('ProfileSelect');
+          return true;
+        case 'ProfileSelect':
+          if (canGoBackFromProfileSelect) {
+            goBack();
+            return true;
+          }
+
+          handleRootBackExitPress();
+          return true;
+        case 'Login':
+          return true;
+        default:
+          return true;
+      }
+    };
+
+    const backSubscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      handleHardwareBackPress,
+    );
+
+    return () => {
+      backSubscription.remove();
+
+      if (rootBackPressResetTimeoutRef.current) {
+        clearTimeout(rootBackPressResetTimeoutRef.current);
+        rootBackPressResetTimeoutRef.current = null;
+      }
+    };
+  }, [
+    activeScreen,
+    authStatus,
+    cameraBackScreen,
+    canGoBackFromProfileSelect,
+    closeImageUploadModal,
+    goBack,
+    isImageUploadModalOpen,
+    isOnboardingPreparing,
+    isPinSaving,
+    isStartupReady,
+    needsPinSetup,
+    navigate,
+  ]);
 
   const handleSubmitPin = async (pin: string) => {
     if (isPinSaving) {
