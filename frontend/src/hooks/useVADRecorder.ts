@@ -1,21 +1,51 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type MutableRefObject,
-} from 'react';
-import {
-  VoiceProcessor,
-  type VoiceProcessorErrorListener,
-  type VoiceProcessorFrameListener,
-} from '@picovoice/react-native-voice-processor';
-import { encodePcmToWav } from '../utils/encodePcmToWav';
+  NativeEventEmitter,
+  NativeModules,
+  Platform,
+  type EmitterSubscription,
+} from 'react-native';
 
 type TimeoutHandle = ReturnType<typeof setTimeout>;
 
 type StopMonitoringOptions = {
   commitPendingSpeech?: boolean;
+};
+
+type CaptureMetrics = {
+  configuredSampleRate: number;
+  effectiveInputSampleRate: number;
+  estimatedInputSampleRate: number;
+  rawSampleCount: number;
+  vadSampleCount: number;
+  uploadSampleRate: number;
+  uploadSampleCount: number;
+  expectedSampleCount: number;
+  configuredSampleRateRatio: number;
+  wallDurationMs: number;
+  captureDurationMs: number;
+  uploadDurationMs: number;
+  callbackFps: number;
+  frameCount: number;
+  frameLength: number;
+  discardedStartupFrameCount: number;
+  finalizationReason: string;
+};
+
+type DebugFiles = {
+  rawInput?: string;
+  vadSelected?: string;
+  upload?: string;
+  trace?: string;
+};
+
+export type PreviewAudioChunk = {
+  sequence: number;
+  durationMs: number;
+  sampleRate: 16000;
+  sampleCount: number;
+  encoding: 'PCM16LE';
+  pcmBase64: string;
 };
 
 type VADRecorderState = {
@@ -27,113 +57,72 @@ type VADRecorderState = {
   speechSampleCount: number;
   lastUtteranceSampleCount: number;
   lastUtteranceDurationMs: number;
+  lastUtteranceFilePath: string | null;
+  lastCaptureMetrics: CaptureMetrics | null;
+  lastDebugFiles: DebugFiles | null;
+  previewSpeechStartCount: number;
+  previewSpeechEndCount: number;
+  lastPreviewAudioChunk: PreviewAudioChunk | null;
+  previewAudioChunkQueueVersion: number;
   utteranceCount: number;
   error: string | null;
   getLastUtteranceSamples: () => number[];
   getLastUtteranceWavBytes: () => Uint8Array;
-  getRecordedWavBytes: () => Uint8Array;
+  getLastUtteranceFilePath: () => string | null;
+  drainPreviewAudioChunks: () => PreviewAudioChunk[];
   discardPendingSpeech: () => void;
   startMonitoring: () => Promise<void>;
   stopMonitoring: (options?: StopMonitoringOptions) => Promise<void>;
 };
 
-const SAMPLE_RATE = 16000;
-const FRAME_LENGTH = 512;
-const VOICE_THRESHOLD_DB = -38;
-const NOISE_FLOOR_MARGIN_DB = 12;
-const NOISE_FLOOR_RISE_ALPHA = 0.02;
-const NOISE_FLOOR_FALL_ALPHA = 0.12;
+type NativeVadRecorderModule = {
+  hasRecordAudioPermission: () => Promise<boolean>;
+  start: (options: Record<string, unknown>) => Promise<void>;
+  stop: (options: StopMonitoringOptions) => Promise<void>;
+  discardPendingSpeech: () => Promise<void>;
+  getLastUtteranceFilePath: () => Promise<string | null>;
+};
+
+type NativeLevelEvent = {
+  db?: number;
+  speechActive?: boolean;
+  frameCount?: number;
+};
+
+type NativeStateEvent = {
+  state?: 'recording' | 'speech' | 'stopped';
+  db?: number;
+};
+
+type NativeSpeechFinalizedEvent = {
+  filePath?: string;
+  durationMs?: number;
+  sampleCount?: number;
+  metrics?: CaptureMetrics;
+  debugFiles?: DebugFiles;
+};
+
+type NativeAudioChunkEvent = PreviewAudioChunk;
+
+const NativeVadRecorder = NativeModules.NativeVadRecorder as
+  | NativeVadRecorderModule
+  | undefined;
+
+const nativeRecorderEmitter = NativeVadRecorder
+  ? new NativeEventEmitter(NativeModules.NativeVadRecorder)
+  : null;
+
+const OUTPUT_SAMPLE_RATE = 16000;
+const FRAME_LENGTH = 1024;
+const VOICE_THRESHOLD_DB = -40;
+const NOISE_FLOOR_MARGIN_DB = 10;
 const PRE_ROLL_DURATION_MS = 500;
-const SILENCE_DURATION_MS = 1500;
-const DEBUG_UPDATE_INTERVAL_MS = 250;
-const RECORDING_WATCHDOG_INTERVAL_MS = 500;
-const PRE_ROLL_MAX_SAMPLES = Math.floor(
-  SAMPLE_RATE * (PRE_ROLL_DURATION_MS / 1000),
-);
-
-function calculateRmsDb(frame: readonly number[]): number {
-  if (frame.length === 0) {
-    return -Infinity;
-  }
-
-  const sumSquares = frame.reduce((sum, sample) => {
-    const normalizedSample = sample / 32768;
-    return sum + normalizedSample * normalizedSample;
-  }, 0);
-  const rms = Math.sqrt(sumSquares / frame.length);
-
-  return 20 * Math.log10(Math.max(rms, 1e-8));
-}
-
-function appendPreRollFrame(
-  preRollBuffer: number[][],
-  frame: number[],
-  sampleCountRef: MutableRefObject<number>,
-) {
-  preRollBuffer.push(frame);
-  sampleCountRef.current += frame.length;
-
-  while (
-    sampleCountRef.current > PRE_ROLL_MAX_SAMPLES &&
-    preRollBuffer.length > 0
-  ) {
-    const overflow = sampleCountRef.current - PRE_ROLL_MAX_SAMPLES;
-    const firstFrame = preRollBuffer[0];
-
-    if (firstFrame.length <= overflow) {
-      sampleCountRef.current -= firstFrame.length;
-      preRollBuffer.shift();
-    } else {
-      preRollBuffer[0] = firstFrame.slice(overflow);
-      sampleCountRef.current -= overflow;
-    }
-  }
-}
-
-function flattenFrames(frames: readonly number[][]): number[] {
-  const totalLength = frames.reduce((sum, frame) => sum + frame.length, 0);
-  const samples = new Array<number>(totalLength);
-  let offset = 0;
-
-  frames.forEach((frame) => {
-    frame.forEach((sample) => {
-      samples[offset] = sample;
-      offset += 1;
-    });
-  });
-
-  return samples;
-}
-
-function normalizeFrame(rawFrame: readonly number[]): number[] {
-  return rawFrame.map((sample) =>
-    Math.max(-32768, Math.min(32767, Math.trunc(sample))),
-  );
-}
-
-function getAdaptiveVoiceThresholdDb(noiseFloorDb: number | null): number {
-  if (noiseFloorDb === null) {
-    return VOICE_THRESHOLD_DB;
-  }
-
-  return Math.max(VOICE_THRESHOLD_DB, noiseFloorDb + NOISE_FLOOR_MARGIN_DB);
-}
-
-function smoothNoiseFloorDb(
-  previousNoiseFloorDb: number | null,
-  currentDb: number,
-): number {
-  if (previousNoiseFloorDb === null) {
-    return currentDb;
-  }
-
-  const alpha =
-    currentDb > previousNoiseFloorDb
-      ? NOISE_FLOOR_RISE_ALPHA
-      : NOISE_FLOOR_FALL_ALPHA;
-
-  return previousNoiseFloorDb + (currentDb - previousNoiseFloorDb) * alpha;
-}
+const SILENCE_DURATION_MS = 1900;
+const SILENCE_KEEP_DURATION_MS = 450;
+const MAX_UTTERANCE_DURATION_MS = 15000;
+const STARTUP_DISCARD_DURATION_MS = 200;
+const LEVEL_EVENT_INTERVAL_MS = 250;
+const TTS_ROUTE_SETTLE_DELAY_MS = 200;
 
 function getErrorMessage(error: unknown): string {
   if (error instanceof Error) {
@@ -143,7 +132,11 @@ function getErrorMessage(error: unknown): string {
       return '마이크 권한이 필요해요. 설정에서 마이크 권한을 허용해 주세요.';
     }
 
-    if (message.includes('record') || message.includes('microphone')) {
+    if (
+      message.includes('record') ||
+      message.includes('microphone') ||
+      message.includes('audio')
+    ) {
       return '마이크를 사용할 수 없어요. 잠시 후 다시 시도해 주세요.';
     }
   }
@@ -151,8 +144,12 @@ function getErrorMessage(error: unknown): string {
   return '음성 녹음 중 문제가 발생했어요. 다시 시도해 주세요.';
 }
 
-function samplesToDurationMs(sampleCount: number): number {
-  return Math.round((sampleCount / SAMPLE_RATE) * 1000);
+function hasNativeRecorder(): NativeVadRecorderModule {
+  if (!NativeVadRecorder || Platform.OS !== 'android') {
+    throw new Error('Native audio recorder is not available on this platform.');
+  }
+
+  return NativeVadRecorder;
 }
 
 export function useVADRecorder(): VADRecorderState {
@@ -164,345 +161,294 @@ export function useVADRecorder(): VADRecorderState {
   const [speechSampleCount, setSpeechSampleCount] = useState(0);
   const [lastUtteranceSampleCount, setLastUtteranceSampleCount] = useState(0);
   const [lastUtteranceDurationMs, setLastUtteranceDurationMs] = useState(0);
+  const [lastUtteranceFilePath, setLastUtteranceFilePath] = useState<
+    string | null
+  >(null);
+  const [lastCaptureMetrics, setLastCaptureMetrics] =
+    useState<CaptureMetrics | null>(null);
+  const [lastDebugFiles, setLastDebugFiles] = useState<DebugFiles | null>(null);
+  const [previewSpeechStartCount, setPreviewSpeechStartCount] = useState(0);
+  const [previewSpeechEndCount, setPreviewSpeechEndCount] = useState(0);
+  const [lastPreviewAudioChunk, setLastPreviewAudioChunk] =
+    useState<PreviewAudioChunk | null>(null);
+  const [previewAudioChunkQueueVersion, setPreviewAudioChunkQueueVersion] =
+    useState(0);
   const [utteranceCount, setUtteranceCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
-  const voiceProcessorRef = useRef(VoiceProcessor.instance);
-  const preRollBufferRef = useRef<number[][]>([]);
-  const preRollSampleCountRef = useRef(0);
-  // TODO: 정식 음성 플로우에서 버튼 녹음 전체 파일 업로드를 쓰지 않게 되면 제거합니다.
-  const recordingBufferRef = useRef<number[]>([]);
-  const speechBufferRef = useRef<number[]>([]);
-  const lastUtteranceSamplesRef = useRef<number[]>([]);
-  const silenceTimerRef = useRef<TimeoutHandle | null>(null);
-  const recordingWatchdogRef = useRef<TimeoutHandle | null>(null);
-  const isSpeechActiveRef = useRef(false);
+  const isMountedRef = useRef(true);
   const isMonitoringRef = useRef(false);
   const isStartingRecorderRef = useRef(false);
-  const isMountedRef = useRef(true);
-  const frameCountRef = useRef(0);
-  const lastDebugUpdateRef = useRef(0);
-  const noiseFloorDbRef = useRef<number | null>(null);
-  const frameListenerRef = useRef<VoiceProcessorFrameListener | null>(null);
-  const errorListenerRef = useRef<VoiceProcessorErrorListener | null>(null);
-  const finalizeSpeechRef = useRef<() => void>(() => undefined);
+  const isStoppingRecorderRef = useRef(false);
+  const lastUtteranceFilePathRef = useRef<string | null>(null);
+  const previewAudioChunksRef = useRef<PreviewAudioChunk[]>([]);
+  const ttsRouteSettleTimerRef = useRef<TimeoutHandle | null>(null);
+  const ttsRouteSettleResolveRef = useRef<(() => void) | null>(null);
+  const startGenerationRef = useRef(0);
 
-  const clearSilenceTimer = useCallback(() => {
-    if (silenceTimerRef.current) {
-      clearTimeout(silenceTimerRef.current);
-      silenceTimerRef.current = null;
+  const clearTtsRouteSettleTimer = useCallback(() => {
+    if (ttsRouteSettleTimerRef.current) {
+      clearTimeout(ttsRouteSettleTimerRef.current);
+      ttsRouteSettleTimerRef.current = null;
     }
+    ttsRouteSettleResolveRef.current?.();
+    ttsRouteSettleResolveRef.current = null;
   }, []);
 
-  const clearRecordingWatchdog = useCallback(() => {
-    if (recordingWatchdogRef.current) {
-      clearInterval(recordingWatchdogRef.current);
-      recordingWatchdogRef.current = null;
-    }
-  }, []);
-
-  const clearPreRoll = useCallback(() => {
-    preRollBufferRef.current = [];
-    preRollSampleCountRef.current = 0;
-  }, []);
-
-  const resetSpeechState = useCallback(() => {
-    clearSilenceTimer();
-    isSpeechActiveRef.current = false;
-    speechBufferRef.current = [];
-
+  const discardPendingSpeech = useCallback(() => {
+    lastUtteranceFilePathRef.current = null;
     if (isMountedRef.current) {
       setIsSpeechActive(false);
       setSpeechSampleCount(0);
-    }
-  }, [clearSilenceTimer]);
-
-  const discardPendingSpeech = useCallback(() => {
-    clearPreRoll();
-    resetSpeechState();
-  }, [clearPreRoll, resetSpeechState]);
-
-  const ensureRecorderRunning = useCallback(async () => {
-    if (!isMonitoringRef.current || isStartingRecorderRef.current) {
-      return;
+      setLastUtteranceFilePath(null);
+      setLastUtteranceSampleCount(0);
+      setLastUtteranceDurationMs(0);
+      setLastCaptureMetrics(null);
+      setLastDebugFiles(null);
     }
 
-    try {
-      const isRecordingNow = await voiceProcessorRef.current.isRecording();
-
-      if (isMountedRef.current) {
-        setIsRecording(isRecordingNow);
-      }
-
-      if (!isRecordingNow) {
-        isStartingRecorderRef.current = true;
-        await voiceProcessorRef.current.start(FRAME_LENGTH, SAMPLE_RATE);
-
-        if (isMountedRef.current) {
-          setIsRecording(true);
-        }
-      }
-    } catch (restartError) {
-      if (isMountedRef.current) {
-        setError(getErrorMessage(restartError));
-        setIsMonitoring(false);
-      }
-      isMonitoringRef.current = false;
-    } finally {
-      isStartingRecorderRef.current = false;
-    }
-  }, []);
-
-  const startRecordingWatchdog = useCallback(() => {
-    clearRecordingWatchdog();
-    recordingWatchdogRef.current = setInterval(() => {
-      ensureRecorderRunning().catch(() => undefined);
-    }, RECORDING_WATCHDOG_INTERVAL_MS);
-  }, [clearRecordingWatchdog, ensureRecorderRunning]);
-
-  const finalizeSpeech = useCallback(() => {
-    if (!isSpeechActiveRef.current) {
-      return;
-    }
-
-    const pcmSamples = speechBufferRef.current.slice();
-    lastUtteranceSamplesRef.current = pcmSamples;
-
-    if (isMountedRef.current) {
-      setLastUtteranceSampleCount(pcmSamples.length);
-      setLastUtteranceDurationMs(samplesToDurationMs(pcmSamples.length));
-      setUtteranceCount((previous) => previous + 1);
-    }
-
-    resetSpeechState();
-    ensureRecorderRunning().catch(() => undefined);
-  }, [ensureRecorderRunning, resetSpeechState]);
-
-  finalizeSpeechRef.current = finalizeSpeech;
-
-  const handleFrame = useCallback(
-    (rawFrame: number[]) => {
-      if (!isMonitoringRef.current) {
-        return;
-      }
-
-      const frame = normalizeFrame(rawFrame);
-      recordingBufferRef.current.push(...frame);
-      const db = calculateRmsDb(frame);
-      const voiceThresholdDb = getAdaptiveVoiceThresholdDb(
-        noiseFloorDbRef.current,
-      );
-      const isVoice = db >= voiceThresholdDb;
-      frameCountRef.current += 1;
-
-      if (!isVoice && !isSpeechActiveRef.current && Number.isFinite(db)) {
-        noiseFloorDbRef.current = smoothNoiseFloorDb(
-          noiseFloorDbRef.current,
-          db,
-        );
-      }
-
-      const now = Date.now();
-      if (
-        isMountedRef.current &&
-        now - lastDebugUpdateRef.current >= DEBUG_UPDATE_INTERVAL_MS
-      ) {
-        lastDebugUpdateRef.current = now;
-        setLastDb(db);
-        setFrameCount(frameCountRef.current);
-        setIsSpeechActive(isSpeechActiveRef.current);
-        setSpeechSampleCount(speechBufferRef.current.length);
-      }
-
-      const storePreRollFrame = () => {
-        appendPreRollFrame(
-          preRollBufferRef.current,
-          frame,
-          preRollSampleCountRef,
-        );
-      };
-
-      if (isVoice) {
-        clearSilenceTimer();
-
-        if (!isSpeechActiveRef.current) {
-          isSpeechActiveRef.current = true;
-          if (isMountedRef.current) {
-            setIsSpeechActive(true);
-          }
-          speechBufferRef.current = [
-            ...flattenFrames(preRollBufferRef.current),
-            ...frame,
-          ];
-          storePreRollFrame();
-          return;
-        }
-
-        speechBufferRef.current.push(...frame);
-        storePreRollFrame();
-        return;
-      }
-
-      if (!isSpeechActiveRef.current) {
-        storePreRollFrame();
-        return;
-      }
-
-      speechBufferRef.current.push(...frame);
-      storePreRollFrame();
-
-      if (!silenceTimerRef.current) {
-        silenceTimerRef.current = setTimeout(() => {
-          finalizeSpeechRef.current();
-        }, SILENCE_DURATION_MS);
-      }
-    },
-    [clearSilenceTimer],
-  );
-
-  const removeListeners = useCallback(() => {
-    const voiceProcessor = voiceProcessorRef.current;
-
-    if (frameListenerRef.current) {
-      voiceProcessor.removeFrameListener(frameListenerRef.current);
-      frameListenerRef.current = null;
-    }
-
-    if (errorListenerRef.current) {
-      voiceProcessor.removeErrorListener(errorListenerRef.current);
-      errorListenerRef.current = null;
-    }
+    NativeVadRecorder?.discardPendingSpeech().catch(() => undefined);
   }, []);
 
   const startMonitoring = useCallback(async () => {
-    if (isMonitoringRef.current) {
+    if (
+      isMonitoringRef.current ||
+      isStartingRecorderRef.current ||
+      isStoppingRecorderRef.current
+    ) {
       return;
     }
 
-    const voiceProcessor = voiceProcessorRef.current;
-    const hasPermission = await voiceProcessor.hasRecordAudioPermission();
+    const recorder = hasNativeRecorder();
+    const hasPermission = await recorder.hasRecordAudioPermission();
 
     if (!hasPermission) {
       const permissionErrorMessage =
         '마이크 권한이 필요해요. 설정에서 마이크 권한을 허용해 주세요.';
-
       if (isMountedRef.current) {
         setError(permissionErrorMessage);
       }
       throw new Error(permissionErrorMessage);
     }
 
-    clearPreRoll();
-    recordingBufferRef.current = [];
-    noiseFloorDbRef.current = null;
-    frameCountRef.current = 0;
-    lastDebugUpdateRef.current = 0;
-    if (isMountedRef.current) {
-      setLastDb(null);
-      setFrameCount(0);
-      setSpeechSampleCount(0);
-    }
-    resetSpeechState();
-
-    frameListenerRef.current = handleFrame;
-    errorListenerRef.current = (voiceError) => {
-      if (isMountedRef.current) {
-        setError(getErrorMessage(voiceError));
-      }
-    };
-
-    voiceProcessor.addFrameListener(frameListenerRef.current);
-    voiceProcessor.addErrorListener(errorListenerRef.current);
+    clearTtsRouteSettleTimer();
+    isStartingRecorderRef.current = true;
+    const startGeneration = startGenerationRef.current + 1;
+    startGenerationRef.current = startGeneration;
 
     try {
-      isMonitoringRef.current = true;
-      await voiceProcessor.start(FRAME_LENGTH, SAMPLE_RATE);
+      await new Promise<void>((resolve) => {
+        ttsRouteSettleResolveRef.current = resolve;
+        ttsRouteSettleTimerRef.current = setTimeout(() => {
+          ttsRouteSettleTimerRef.current = null;
+          ttsRouteSettleResolveRef.current = null;
+          resolve();
+        }, TTS_ROUTE_SETTLE_DELAY_MS);
+      });
 
+      if (startGenerationRef.current !== startGeneration) {
+        return;
+      }
+
+      await recorder.start({
+        debugArtifactsEnabled: true,
+        frameLength: FRAME_LENGTH,
+        levelEventIntervalMs: LEVEL_EVENT_INTERVAL_MS,
+        maxUtteranceMs: MAX_UTTERANCE_DURATION_MS,
+        noiseFloorMarginDb: NOISE_FLOOR_MARGIN_DB,
+        outputSampleRate: OUTPUT_SAMPLE_RATE,
+        preRollMs: PRE_ROLL_DURATION_MS,
+        silenceKeepMs: SILENCE_KEEP_DURATION_MS,
+        silenceMs: SILENCE_DURATION_MS,
+        startupDiscardMs: STARTUP_DISCARD_DURATION_MS,
+        voiceThresholdDb: VOICE_THRESHOLD_DB,
+      });
+
+      isMonitoringRef.current = true;
       if (isMountedRef.current) {
         setError(null);
         setIsMonitoring(true);
         setIsRecording(true);
+        setIsSpeechActive(false);
+        setLastDb(null);
+        setFrameCount(0);
+        setSpeechSampleCount(0);
       }
-      startRecordingWatchdog();
     } catch (startError) {
       isMonitoringRef.current = false;
-      removeListeners();
-
       const errorMessage = getErrorMessage(startError);
       if (isMountedRef.current) {
         setError(errorMessage);
+        setIsMonitoring(false);
+        setIsRecording(false);
       }
       throw new Error(errorMessage);
+    } finally {
+      isStartingRecorderRef.current = false;
     }
-  }, [
-    clearPreRoll,
-    handleFrame,
-    removeListeners,
-    resetSpeechState,
-    startRecordingWatchdog,
-  ]);
+  }, [clearTtsRouteSettleTimer]);
 
   const stopMonitoring = useCallback(async (options?: StopMonitoringOptions) => {
-    const shouldCommitPendingSpeech = options?.commitPendingSpeech ?? true;
-
-    isMonitoringRef.current = false;
-    clearRecordingWatchdog();
-    if (shouldCommitPendingSpeech) {
-      finalizeSpeechRef.current();
+    if (isStoppingRecorderRef.current) {
+      return;
     }
-    resetSpeechState();
-    removeListeners();
+
+    clearTtsRouteSettleTimer();
+    startGenerationRef.current += 1;
+    isStoppingRecorderRef.current = true;
+    isMonitoringRef.current = false;
 
     try {
-      if (await voiceProcessorRef.current.isRecording()) {
-        await voiceProcessorRef.current.stop();
-      }
+      await NativeVadRecorder?.stop({
+        commitPendingSpeech: options?.commitPendingSpeech ?? true,
+      });
     } catch (stopError) {
       if (isMountedRef.current) {
         setError(getErrorMessage(stopError));
       }
     } finally {
+      isStoppingRecorderRef.current = false;
       if (isMountedRef.current) {
         setIsMonitoring(false);
         setIsRecording(false);
+        setIsSpeechActive(false);
+        setSpeechSampleCount(0);
       }
     }
-  }, [clearRecordingWatchdog, removeListeners, resetSpeechState]);
+  }, [clearTtsRouteSettleTimer]);
 
   const getLastUtteranceSamples = useCallback(() => {
-    return lastUtteranceSamplesRef.current.slice();
+    return [];
   }, []);
 
   const getLastUtteranceWavBytes = useCallback(() => {
-    return encodePcmToWav(lastUtteranceSamplesRef.current, {
-      sampleRate: SAMPLE_RATE,
-      channels: 1,
-      bitsPerSample: 16,
-    });
+    return new Uint8Array();
   }, []);
 
-  // TODO: 추후 삭제 예정
-  const getRecordedWavBytes = useCallback(() => {
-    // TODO: 정식 오디오 캡처 소스로 대체한 뒤 getRecordedWavBytes를 제거합니다.
-    return encodePcmToWav(recordingBufferRef.current, {
-      sampleRate: SAMPLE_RATE,
-      channels: 1,
-      bitsPerSample: 16,
-    });
+  const getLastUtteranceFilePath = useCallback(() => {
+    return lastUtteranceFilePathRef.current;
+  }, []);
+
+  const drainPreviewAudioChunks = useCallback(() => {
+    const chunks = previewAudioChunksRef.current;
+    previewAudioChunksRef.current = [];
+    return chunks;
   }, []);
 
   useEffect(() => {
-    const voiceProcessor = voiceProcessorRef.current;
+    if (!nativeRecorderEmitter) {
+      return undefined;
+    }
 
+    const subscriptions: EmitterSubscription[] = [
+      nativeRecorderEmitter.addListener(
+        'NativeVadRecorderLevel',
+        (event: NativeLevelEvent) => {
+          if (!isMountedRef.current) {
+            return;
+          }
+
+          if (typeof event.db === 'number') {
+            setLastDb(event.db);
+          }
+          if (typeof event.frameCount === 'number') {
+            setFrameCount(event.frameCount);
+          }
+          if (typeof event.speechActive === 'boolean') {
+            setIsSpeechActive(event.speechActive);
+          }
+        },
+      ),
+      nativeRecorderEmitter.addListener(
+        'NativeVadRecorderState',
+        (event: NativeStateEvent) => {
+          if (!isMountedRef.current) {
+            return;
+          }
+
+          isMonitoringRef.current = event.state !== 'stopped';
+          setIsRecording(event.state === 'recording' || event.state === 'speech');
+          setIsMonitoring(event.state !== 'stopped');
+          setIsSpeechActive(event.state === 'speech');
+          if (typeof event.db === 'number') {
+            setLastDb(event.db);
+          }
+        },
+      ),
+      nativeRecorderEmitter.addListener(
+        'NativeVadRecorderSpeechStarted',
+        () => {
+          if (!isMountedRef.current) {
+            return;
+          }
+
+          setPreviewSpeechStartCount((previous) => previous + 1);
+          previewAudioChunksRef.current = [];
+          setLastPreviewAudioChunk(null);
+          setPreviewAudioChunkQueueVersion((previous) => previous + 1);
+        },
+      ),
+      nativeRecorderEmitter.addListener(
+        'NativeVadRecorderAudioChunk',
+        (event: NativeAudioChunkEvent) => {
+          if (!isMountedRef.current || event.encoding !== 'PCM16LE') {
+            return;
+          }
+
+          previewAudioChunksRef.current.push(event);
+          setLastPreviewAudioChunk(event);
+          setPreviewAudioChunkQueueVersion((previous) => previous + 1);
+        },
+      ),
+      nativeRecorderEmitter.addListener(
+        'NativeVadRecorderSpeechFinalized',
+        (event: NativeSpeechFinalizedEvent) => {
+          const filePath = event.filePath ?? null;
+          lastUtteranceFilePathRef.current = filePath;
+
+          if (!isMountedRef.current) {
+            return;
+          }
+
+          setLastUtteranceFilePath(filePath);
+          setLastUtteranceSampleCount(event.sampleCount ?? 0);
+          setLastUtteranceDurationMs(Math.round(event.durationMs ?? 0));
+          setSpeechSampleCount(0);
+          setLastCaptureMetrics(event.metrics ?? null);
+          setLastDebugFiles(event.debugFiles ?? null);
+          setPreviewSpeechEndCount((previous) => previous + 1);
+          setUtteranceCount((previous) => previous + 1);
+        },
+      ),
+      nativeRecorderEmitter.addListener(
+        'NativeVadRecorderError',
+        (event: { message?: string }) => {
+          if (isMountedRef.current) {
+            isMonitoringRef.current = false;
+            isStartingRecorderRef.current = false;
+            isStoppingRecorderRef.current = false;
+            setIsMonitoring(false);
+            setIsRecording(false);
+            setIsSpeechActive(false);
+            setError(getErrorMessage(new Error(event.message ?? '')));
+          }
+        },
+      ),
+    ];
+
+    return () => {
+      subscriptions.forEach((subscription) => subscription.remove());
+    };
+  }, []);
+
+  useEffect(() => {
     return () => {
       isMountedRef.current = false;
       isMonitoringRef.current = false;
-      clearRecordingWatchdog();
-      resetSpeechState();
-      removeListeners();
-      voiceProcessor.stop().catch(() => undefined);
+      clearTtsRouteSettleTimer();
+      NativeVadRecorder?.stop({ commitPendingSpeech: false }).catch(() => undefined);
     };
-  }, [clearRecordingWatchdog, removeListeners, resetSpeechState]);
+  }, [clearTtsRouteSettleTimer]);
 
   return {
     isMonitoring,
@@ -513,11 +459,19 @@ export function useVADRecorder(): VADRecorderState {
     speechSampleCount,
     lastUtteranceSampleCount,
     lastUtteranceDurationMs,
+    lastUtteranceFilePath,
+    lastCaptureMetrics,
+    lastDebugFiles,
+    previewSpeechStartCount,
+    previewSpeechEndCount,
+    lastPreviewAudioChunk,
+    previewAudioChunkQueueVersion,
     utteranceCount,
     error,
     getLastUtteranceSamples,
     getLastUtteranceWavBytes,
-    getRecordedWavBytes,
+    getLastUtteranceFilePath,
+    drainPreviewAudioChunks,
     discardPendingSpeech,
     startMonitoring,
     stopMonitoring,

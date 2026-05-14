@@ -522,7 +522,7 @@ export default CharacterInventoryDetailPanel;
 const styles = StyleSheet.create({
   detailContent: {
     flexGrow: 1,
-    paddingBottom: 4,
+    paddingBottom: 20,
   },
   detailScroll: {
     flex: 1,

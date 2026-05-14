@@ -66,6 +66,7 @@ public class SecurityConfig {
                         // 소셜 로그인, 토큰 재발급은 인증 없이 접근 가능
                         .requestMatchers("/api/v1/auth/login").permitAll()
                         .requestMatchers("/api/v1/auth/token/refresh").permitAll()
+                        .requestMatchers("/ws/v1/**").permitAll()
                         // 로그아웃은 유효한 Access Token 필요
                         .requestMatchers("/api/v1/auth/logout").authenticated()
                         // 회원(User) API

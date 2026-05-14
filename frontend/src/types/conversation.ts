@@ -115,6 +115,7 @@ export type SubscribeConversationParams = {
 
 export type ConversationSubscription = {
   close: () => void;
+  updateHandlers?: (handlers: Partial<SubscribeConversationParams>) => void;
 };
 
 export type SendConversationMessageParams = {

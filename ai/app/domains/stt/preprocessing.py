@@ -45,6 +45,9 @@ class AudioMetrics:
     peak: int
     silence_ratio: float
 
+    def to_log_dict(self) -> dict:
+        return asdict(self)
+
 
 @dataclass(frozen=True)
 class PreprocessResult:
@@ -282,6 +285,10 @@ def _get_silero_vad_model() -> Any:
         ) from exc
 
     return _silero_vad_model
+
+
+def preload_silero_vad_model() -> None:
+    _get_silero_vad_model()
 
 
 def _get_silero_speech_timestamps(pcm: bytes, sample_rate: int) -> list[dict[str, int]]:

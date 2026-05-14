@@ -27,9 +27,17 @@ import Reanimated, {
 
 import { endConversation } from '../../api/conversation/endConversation';
 import { getConversationMessages } from '../../api/conversation/getConversationMessages';
+import {
+  consumePreparedConversationConnections,
+  type PreparedConversationConnections,
+} from '../../api/conversation/preparedConversationConnections';
+import {
+  openConversationPreviewWebSocket,
+  type PreviewWebSocketParams,
+  type PreviewWebSocketClient,
+} from '../../api/conversation/previewWebSocket';
 import { sendConversationMessage } from '../../api/conversation/sendConversationMessage';
 import { subscribeConversation } from '../../api/conversation/subscribeConversation';
-import { deleteTempWavFile, writeTempWavFile } from '../../ai/tempWavFile';
 import {
   playConversationTts,
   stopConversationTts,
@@ -62,17 +70,21 @@ import type {
   ChatConversationCompletedEvent,
   ChatConversationMessage,
   ConversationMessage,
+  SubscribeConversationParams,
 } from '../../types/conversation';
 import type { ScreenName } from '../../types/navigation';
 
 const HISTORY_PAGE_SIZE = 20;
 const MISSED_MESSAGES_PAGE_SIZE = 50;
 const MAX_MISSED_MESSAGE_SYNC_PAGES = 10;
+const PREVIEW_FINAL_HOLD_MS = 3000;
+const PREVIEW_FINAL_GRACE_MS = 450;
+const RECORDER_RECOVERY_RETRY_MS = 1200;
 const MIC_ICON = require('../../assets/images/conversation/micIcon.png');
 const MIC_MUTE_ICON = require('../../assets/images/conversation/micMuteICon.png');
 const MASCOT_BEAR_PEEK_LOADING = require('../../assets/images/mascot/mascot-bear-peek-loading.png');
-const MIN_VOICE_MESSAGE_BYTES = 44;
 const MIN_VOICE_MESSAGE_DURATION_MS = 800;
+const CONVERSATION_SURFACE_RAISE_OFFSET = 32;
 const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
 const ENDING_FADE_OUT_ANIMATION_MS = 5200;
@@ -89,6 +101,17 @@ const ENDING_CHARACTER_MESSAGES = [
   '오늘도 즐거웠어!',
 ];
 const CONVERSATION_ERROR_GUIDE_MESSAGE = '다시 한번 말해줄래?';
+const STATUS_NOTICE_DISPLAY_MS = 2400;
+
+type ConversationStatusTone = 'ready' | 'listening' | 'waiting' | 'speaking' | 'muted' | 'error';
+
+type ConversationStatusInfo = {
+  label: string;
+  detail: string;
+  tone: ConversationStatusTone;
+  micActive: boolean;
+  pulse: boolean;
+};
 
 type ConversationScreenProps = {
   navigate: (screen: ScreenName) => void;
@@ -134,7 +157,21 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
   const [isBubblePopReacting, setIsBubblePopReacting] = useState(false);
   const [isAtEngagedPosition, setIsAtEngagedPosition] = useState(false);
   const [errorReactionKey, setErrorReactionKey] = useState(0);
+  const [liveTranscript, setLiveTranscript] = useState('');
+  const [previewConnectionStatus, setPreviewConnectionStatus] =
+    useState<'idle' | 'connecting' | 'connected' | 'unavailable' | 'closed'>('idle');
+  const [isPreviewSpeechInProgress, setIsPreviewSpeechInProgress] =
+    useState(false);
+  const [isPreviewHoldVisible, setIsPreviewHoldVisible] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const lastSentUtteranceCountRef = useRef(0);
+  const previewTranscriptRef = useRef('');
+  const lastStablePreviewTranscriptRef = useRef('');
+  const previewWebSocketRef = useRef<PreviewWebSocketClient | null>(null);
+  const preparedConnectionsRef = useRef<PreparedConversationConnections | null>(null);
+  const previewBubbleHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recorderRecoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const statusNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isAwaitingAiResponseRef = useRef(false);
   const isEndingConversationRef = useRef(false);
   const isSendingVoiceRef = useRef(false);
@@ -176,11 +213,16 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
   const recorder = useVADRecorder();
   const {
     discardPendingSpeech,
+    drainPreviewAudioChunks,
     error: recorderError,
-    getLastUtteranceWavBytes,
+    getLastUtteranceFilePath,
     isMonitoring,
     isSpeechActive,
+    lastCaptureMetrics,
     lastUtteranceDurationMs,
+    previewAudioChunkQueueVersion,
+    previewSpeechEndCount,
+    previewSpeechStartCount,
     startMonitoring,
     stopMonitoring,
     utteranceCount,
@@ -235,8 +277,10 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
     : [];
   const historyMessages = mergeMessages(apiHistoryMessages, messages);
   const areSessionControlsDisabled = !profileId || !chatSessionId;
+  const isVoiceInputTemporarilyBlocked =
+    isSendingVoice || isAwaitingAiResponse || isCharacterSpeaking;
   const isVoiceButtonDisabled =
-    areSessionControlsDisabled || isSendingVoice || isEndingConversation;
+    areSessionControlsDisabled || isEndingConversation;
   const isEndButtonDisabled =
     isControlsLocked || areSessionControlsDisabled || isEndingConversation;
   const canOpenHistory = !isControlsLocked;
@@ -248,6 +292,24 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
         : 'free';
   const isThinking =
     (isSendingVoice || isAwaitingAiResponse) && !isCharacterSpeaking;
+  const shouldShowPreviewBubble =
+    (isSpeechActive ||
+      isPreviewSpeechInProgress ||
+      isSendingVoice ||
+      isPreviewHoldVisible) &&
+    !isCharacterSpeaking;
+  const conversationStatus = getConversationStatusInfo({
+    connectionStatus,
+    isAwaitingAiResponse,
+    isCharacterSpeaking,
+    isEndingConversation,
+    isMonitoring,
+    isSendingVoice,
+    isSpeechActive,
+    isVoiceMonitoringEnabled,
+    previewConnectionStatus,
+    recorderError,
+  });
   const remainingSeconds =
     requestedTimerMinutes !== null && startedAt !== null
       ? Math.max(
@@ -289,6 +351,59 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
     setErrorMessage(CONVERSATION_ERROR_GUIDE_MESSAGE);
     setErrorReactionKey((key) => key + 1);
   }, [setErrorMessage]);
+  const endPreviewSpeechIfNeeded = useCallback(() => {
+    previewWebSocketRef.current?.sendSpeechEnd();
+  }, []);
+  const holdPreviewBubble = useCallback(() => {
+    const transcript =
+      previewTranscriptRef.current.trim() ||
+      lastStablePreviewTranscriptRef.current.trim();
+    if (!transcript) {
+      setIsPreviewHoldVisible(false);
+      setIsPreviewSpeechInProgress(false);
+      setLiveTranscript('');
+      return;
+    }
+
+    if (previewBubbleHideTimerRef.current) {
+      clearTimeout(previewBubbleHideTimerRef.current);
+      previewBubbleHideTimerRef.current = null;
+    }
+
+    setIsPreviewHoldVisible(true);
+    setLiveTranscript(transcript);
+    previewBubbleHideTimerRef.current = setTimeout(() => {
+      previewBubbleHideTimerRef.current = null;
+      setIsPreviewHoldVisible(false);
+      previewTranscriptRef.current = '';
+      lastStablePreviewTranscriptRef.current = '';
+      setLiveTranscript('');
+    }, PREVIEW_FINAL_HOLD_MS);
+  }, []);
+  const schedulePreviewHold = useCallback(
+    (delayMs = PREVIEW_FINAL_GRACE_MS) => {
+      if (previewBubbleHideTimerRef.current) {
+        clearTimeout(previewBubbleHideTimerRef.current);
+        previewBubbleHideTimerRef.current = null;
+      }
+
+      previewBubbleHideTimerRef.current = setTimeout(() => {
+        previewBubbleHideTimerRef.current = null;
+        holdPreviewBubble();
+      }, delayMs);
+    },
+    [holdPreviewBubble],
+  );
+  const showStatusNotice = useCallback((message: string) => {
+    setStatusNotice(message);
+    if (statusNoticeTimerRef.current) {
+      clearTimeout(statusNoticeTimerRef.current);
+    }
+    statusNoticeTimerRef.current = setTimeout(() => {
+      statusNoticeTimerRef.current = null;
+      setStatusNotice(null);
+    }, STATUS_NOTICE_DISPLAY_MS);
+  }, []);
   const {
     characterMotionStyle,
     getCurrentCharacterSnapshot,
@@ -451,6 +566,53 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
   }, [recorderError, showConversationErrorGuide]);
 
   useEffect(() => {
+    if (recorderRecoveryTimerRef.current) {
+      clearTimeout(recorderRecoveryTimerRef.current);
+      recorderRecoveryTimerRef.current = null;
+    }
+
+    if (
+      !recorderError ||
+      recorderError.includes('권한') ||
+      !profileId ||
+      !chatSessionId ||
+      !isVoiceMonitoringEnabled ||
+      isEndingConversation ||
+      isSendingVoice ||
+      isAwaitingAiResponse ||
+      isCharacterSpeaking ||
+      isMonitoring
+    ) {
+      return;
+    }
+
+    showStatusNotice('잠깐만 다시 들어볼게요');
+    recorderRecoveryTimerRef.current = setTimeout(() => {
+      recorderRecoveryTimerRef.current = null;
+      startMonitoring().catch(() => undefined);
+    }, RECORDER_RECOVERY_RETRY_MS);
+
+    return () => {
+      if (recorderRecoveryTimerRef.current) {
+        clearTimeout(recorderRecoveryTimerRef.current);
+        recorderRecoveryTimerRef.current = null;
+      }
+    };
+  }, [
+    chatSessionId,
+    isAwaitingAiResponse,
+    isCharacterSpeaking,
+    isEndingConversation,
+    isMonitoring,
+    isSendingVoice,
+    isVoiceMonitoringEnabled,
+    profileId,
+    recorderError,
+    showStatusNotice,
+    startMonitoring,
+  ]);
+
+  useEffect(() => {
     isAwaitingAiResponseRef.current = isAwaitingAiResponse;
   }, [isAwaitingAiResponse]);
 
@@ -461,6 +623,122 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
   useEffect(() => {
     isVoiceMonitoringEnabledRef.current = isVoiceMonitoringEnabled;
   }, [isVoiceMonitoringEnabled]);
+
+  useEffect(() => {
+    if (!profileId || !chatSessionId) {
+      previewWebSocketRef.current?.close();
+      previewWebSocketRef.current = null;
+      previewTranscriptRef.current = '';
+      lastStablePreviewTranscriptRef.current = '';
+      setLiveTranscript('');
+      return;
+    }
+
+    if (!preparedConnectionsRef.current) {
+      preparedConnectionsRef.current = consumePreparedConversationConnections({
+        chatSessionId,
+        profileId,
+      });
+    }
+
+    const previewHandlers: Partial<PreviewWebSocketParams> = {
+      onError: () => {
+        setPreviewConnectionStatus('unavailable');
+      },
+      onPreview: (event) => {
+        const transcript = event.transcript.trim();
+        if (!transcript) {
+          return;
+        }
+
+        previewTranscriptRef.current = transcript;
+        lastStablePreviewTranscriptRef.current = transcript;
+        setLiveTranscript(transcript);
+      },
+      onStatusChange: setPreviewConnectionStatus,
+    };
+    const previewClient =
+      preparedConnectionsRef.current?.previewClient ??
+      openConversationPreviewWebSocket({
+        profileId,
+        chatSessionId,
+        accessToken,
+        ...previewHandlers,
+      });
+
+    previewClient.updateHandlers(previewHandlers);
+    previewWebSocketRef.current = previewClient;
+
+    return () => {
+      previewClient.close();
+      if (previewBubbleHideTimerRef.current) {
+        clearTimeout(previewBubbleHideTimerRef.current);
+        previewBubbleHideTimerRef.current = null;
+      }
+      if (previewWebSocketRef.current === previewClient) {
+        previewWebSocketRef.current = null;
+      }
+      previewTranscriptRef.current = '';
+      lastStablePreviewTranscriptRef.current = '';
+    };
+  }, [accessToken, chatSessionId, profileId]);
+
+  useEffect(() => {
+    return () => {
+      if (recorderRecoveryTimerRef.current) {
+        clearTimeout(recorderRecoveryTimerRef.current);
+        recorderRecoveryTimerRef.current = null;
+      }
+      if (statusNoticeTimerRef.current) {
+        clearTimeout(statusNoticeTimerRef.current);
+        statusNoticeTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (previewSpeechStartCount === 0) {
+      return;
+    }
+
+    if (previewBubbleHideTimerRef.current) {
+      clearTimeout(previewBubbleHideTimerRef.current);
+      previewBubbleHideTimerRef.current = null;
+    }
+    previewTranscriptRef.current = '';
+    lastStablePreviewTranscriptRef.current = '';
+    setIsPreviewSpeechInProgress(false);
+    setIsPreviewHoldVisible(false);
+    setLiveTranscript('');
+    previewWebSocketRef.current?.sendSpeechStart();
+    setIsPreviewSpeechInProgress(true);
+  }, [previewSpeechStartCount]);
+
+  useEffect(() => {
+    drainPreviewAudioChunks().forEach((chunk) => {
+      previewWebSocketRef.current?.sendAudioChunk(chunk);
+    });
+  }, [drainPreviewAudioChunks, previewAudioChunkQueueVersion]);
+
+  useEffect(() => {
+    if (previewSpeechEndCount === 0) {
+      return;
+    }
+
+    previewWebSocketRef.current?.sendSpeechEnd();
+    setIsPreviewSpeechInProgress(false);
+    schedulePreviewHold();
+  }, [previewSpeechEndCount, schedulePreviewHold]);
+
+  useEffect(() => {
+    if (utteranceCount === 0) {
+      return;
+    }
+
+    if (lastCaptureMetrics?.finalizationReason === 'max_duration') {
+      showStatusNotice('이야기가 길어서 여기까지 먼저 들어줄게요.');
+    }
+  }, [lastCaptureMetrics?.finalizationReason, showStatusNotice, utteranceCount]);
 
   useEffect(() => {
     if (requestedTimerMinutes === null || startedAt === null) {
@@ -489,6 +767,8 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
       !isVoiceMonitoringEnabled ||
       isEndingConversation ||
       isSendingVoice ||
+      isAwaitingAiResponse ||
+      isCharacterSpeaking ||
       isMonitoring
     ) {
       return;
@@ -499,12 +779,31 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
   }, [
     chatSessionId,
     isMonitoring,
+    isAwaitingAiResponse,
+    isCharacterSpeaking,
     isEndingConversation,
     isSendingVoice,
     isVoiceMonitoringEnabled,
     profileId,
     setErrorMessage,
     startMonitoring,
+  ]);
+
+  useEffect(() => {
+    if (!isMonitoring || (!isAwaitingAiResponse && !isCharacterSpeaking)) {
+      return;
+    }
+
+    endPreviewSpeechIfNeeded();
+    discardPendingSpeech();
+    stopMonitoring({ commitPendingSpeech: false }).catch(() => undefined);
+  }, [
+    discardPendingSpeech,
+    endPreviewSpeechIfNeeded,
+    isAwaitingAiResponse,
+    isCharacterSpeaking,
+    isMonitoring,
+    stopMonitoring,
   ]);
 
   useEffect(() => {
@@ -535,27 +834,23 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
     const activeChatSessionId = chatSessionId;
     lastSentUtteranceCountRef.current = nextUtteranceCount;
 
-    let tempWavPath: string | null = null;
-
     async function sendDetectedVoiceMessage() {
       try {
         isSendingVoiceRef.current = true;
         setIsSendingVoice(true);
 
-        const wavBytes = getLastUtteranceWavBytes();
+        const utteranceFilePath = getLastUtteranceFilePath();
         if (
-          wavBytes.byteLength <= MIN_VOICE_MESSAGE_BYTES ||
+          !utteranceFilePath ||
           lastUtteranceDurationMs < MIN_VOICE_MESSAGE_DURATION_MS
         ) {
           return;
         }
 
-        tempWavPath = await writeTempWavFile(wavBytes);
-
         await sendConversationMessage({
           profileId: activeProfileId,
           chatSessionId: activeChatSessionId,
-          audioUri: tempWavPath,
+          audioUri: utteranceFilePath,
           isInterrupted: isAwaitingAiResponseRef.current,
           accessToken,
         });
@@ -571,9 +866,6 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
 
         showConversationErrorGuide();
       } finally {
-        if (tempWavPath) {
-          await deleteTempWavFile(tempWavPath);
-        }
         isSendingVoiceRef.current = false;
         setIsSendingVoice(false);
       }
@@ -587,7 +879,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
     isCharacterSpeaking,
     isEndingConversation,
     isMonitoring,
-    getLastUtteranceWavBytes,
+    getLastUtteranceFilePath,
     lastUtteranceDurationMs,
     profileId,
     setErrorMessage,
@@ -654,7 +946,14 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
       }
     }
 
-    const subscription = subscribeConversation({
+    if (!preparedConnectionsRef.current) {
+      preparedConnectionsRef.current = consumePreparedConversationConnections({
+        chatSessionId: activeChatSessionId,
+        profileId: activeProfileId,
+      });
+    }
+
+    const subscriptionHandlers: SubscribeConversationParams = {
       profileId: activeProfileId,
       chatSessionId: activeChatSessionId,
       accessToken,
@@ -664,6 +963,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
           setCurrentEmotion(initEvent.character.defaultEmotion ?? null);
         }
         setConnectionStatus('connected');
+        setErrorMessage(null);
       },
       onConversation: (event) => {
         if (isEndingConversationRef.current) {
@@ -671,7 +971,6 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
         }
 
         if (event.type === 'AI_MESSAGE_FAILED') {
-          setConnectionStatus('error');
           showConversationErrorGuide();
           setIsAwaitingAiResponse(false);
           return;
@@ -690,23 +989,29 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
         if (isHappyJumpAnimation(completedEvent.system.animation)) {
           setHappyJumpAnimationKey((key) => key + 1);
         }
+        endPreviewSpeechIfNeeded();
         discardPendingSpeech();
         setIsCharacterSpeaking(true);
         setIsAwaitingAiResponse(false);
-        playConversationTts(completedEvent.system.tts)
-          .catch(() => {
-            showConversationErrorGuide();
-          })
+        stopMonitoring({ commitPendingSpeech: false })
+          .catch(() => undefined)
           .finally(() => {
             discardPendingSpeech();
-            setIsCharacterSpeaking(false);
-            if (
-              isVoiceMonitoringEnabledRef.current &&
-              !isEndingConversationRef.current &&
-              !isSendingVoiceRef.current
-            ) {
-              startMonitoring().catch(() => undefined);
-            }
+            playConversationTts(completedEvent.system.tts)
+              .catch(() => {
+                showConversationErrorGuide();
+              })
+              .finally(() => {
+                discardPendingSpeech();
+                setIsCharacterSpeaking(false);
+                if (
+                  isVoiceMonitoringEnabledRef.current &&
+                  !isEndingConversationRef.current &&
+                  !isSendingVoiceRef.current
+                ) {
+                  startMonitoring().catch(() => undefined);
+                }
+              });
           });
       },
       onEnd: () => {
@@ -725,7 +1030,15 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
         setConnectionStatus('reconnecting');
         setErrorMessage(null);
       },
-    });
+    };
+    const subscription =
+      preparedConnectionsRef.current?.sseSubscription ??
+      subscribeConversation(subscriptionHandlers);
+
+    subscription.updateHandlers?.(subscriptionHandlers);
+    if (preparedConnectionsRef.current?.sseSubscription === subscription) {
+      setConnectionStatus('connected');
+    }
 
     return () => {
       subscription.close();
@@ -738,6 +1051,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
     addConversationMessages,
     chatSessionId,
     discardPendingSpeech,
+    endPreviewSpeechIfNeeded,
     profileId,
     setConnectionStatus,
     setConversationCharacter,
@@ -745,15 +1059,25 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
     setErrorMessage,
     showConversationErrorGuide,
     startMonitoring,
+    stopMonitoring,
   ]);
 
   async function handleVoiceButtonPress() {
     if (
       !profileId ||
       !chatSessionId ||
-      isSendingVoice ||
       isEndingConversation
     ) {
+      return;
+    }
+
+    if (isCharacterSpeaking) {
+      showStatusNotice('친구가 말할 차례예요. 잠깐만 들어볼까요?');
+      return;
+    }
+
+    if (isSendingVoice || isAwaitingAiResponse) {
+      showStatusNotice('친구가 생각하고 있어요. 조금만 기다려요!');
       return;
     }
 
@@ -762,6 +1086,8 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
 
       if (isMonitoring) {
         setIsVoiceMonitoringEnabled(false);
+        endPreviewSpeechIfNeeded();
+        schedulePreviewHold();
         await stopMonitoring({ commitPendingSpeech: true });
         return;
       }
@@ -822,6 +1148,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
     setErrorMessage(null);
     setIsHistoryVisible(false);
     setIsBubbleModeEnabled(false);
+    holdPreviewBubble();
     setIsAwaitingAiResponse(false);
     setIsCharacterSpeaking(false);
     setEndingCharacterMessage(getRandomEndingCharacterMessage());
@@ -838,8 +1165,13 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
     setGreetingAnimationKey((key) => key + 1);
 
     if (isMonitoring) {
+      endPreviewSpeechIfNeeded();
       stopMonitoring({ commitPendingSpeech: false }).catch(() => undefined);
     }
+    endPreviewSpeechIfNeeded();
+    previewWebSocketRef.current?.close();
+    previewWebSocketRef.current = null;
+    setPreviewConnectionStatus('closed');
     discardPendingSpeech();
     stopConversationTts().catch(() => undefined);
 
@@ -894,6 +1226,8 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
     navigate,
     profileId,
     queryClient,
+    endPreviewSpeechIfNeeded,
+    holdPreviewBubble,
     setErrorMessage,
     stopMonitoring,
   ]);
@@ -1006,7 +1340,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
       ) : null}
 
       <View style={styles.characterFieldOverlay} pointerEvents="box-none">
-        {/* 캐릭터 이동 범위 경계선 (확인 때만 주석 해제해서 확인) */}
+        {/* 캐릭터 이동 범위 경계선 확인용 디버그 오버레이 */}
         {/* <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
           <View style={{
             position: 'absolute',
@@ -1018,7 +1352,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
             opacity: 0.7,
           }}>
             <Text style={{ color: 'red', fontSize: 10, position: 'absolute', right: 8, top: 3 }}>
-              ↑ 최상단 (40%)
+              위쪽 경계(40%)
             </Text>
           </View>
 
@@ -1032,11 +1366,11 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
             opacity: 0.7,
           }}>
             <Text style={{ color: 'blue', fontSize: 10, position: 'absolute', right: 8, top: 3 }}>
-              ↓ 최하단 (80%)
+              아래쪽 경계(80%)
             </Text>
           </View>
         </View> */}
-        {/* 여기까지가 임시 경계선 */}
+        {/* 여기까지가 임시 디버그 경계선 */}
 
         <BubblePlayground
           enabled={isBubbleModeEnabled && !isEndingConversation}
@@ -1045,6 +1379,12 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
           onTargetChange={setBubbleTarget}
           poppedBubbleId={poppedBubbleId}
         />
+        {shouldShowPreviewBubble ? (
+          <View pointerEvents="none" style={styles.previewBubble}>
+            <View style={styles.previewBubbleTail} />
+            <Text style={styles.previewBubbleText}>{liveTranscript || '...'}</Text>
+          </View>
+        ) : null}
         <Animated.View pointerEvents="none" style={characterMotionStyle}>
           <AnimatedCharacterPreview
             character={character}
@@ -1071,6 +1411,12 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
             pointerEvents="none"
             style={[styles.endingIrisOverlay, endingIrisStyle]}
           />
+          {shouldShowPreviewBubble ? (
+            <View pointerEvents="none" style={styles.previewBubble}>
+              <View style={styles.previewBubbleTail} />
+              <Text style={styles.previewBubbleText}>{liveTranscript || '...'}</Text>
+            </View>
+          ) : null}
           {!isEndingMascotVisible ? (
             <Animated.View
               className="absolute z-50"
@@ -1111,7 +1457,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
               >
                 <View className="rounded-3xl border border-white/70 bg-white/95 px-5 py-3 shadow-sm">
                   <Text className="text-center font-cafe text-xl leading-7 text-[#3F5F2C]">
-                    다음에 또 놀자!
+                    다음에 또 봐!
                   </Text>
                   <View style={styles.endingMascotBubbleTailBorder} />
                   <View style={styles.endingMascotBubbleTailFill} />
@@ -1131,13 +1477,19 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
       <View className="flex-1" pointerEvents="none" />
 
       {isAwaitingAiResponse && !isEndingConversation ? (
-        <Text className="mb-3 text-center text-sm font-bold text-black/45">
+        <Text
+          className="mb-3 text-center text-sm font-bold text-black/45"
+          style={styles.raisedConversationSurface}
+        >
           AI 응답을 기다리고 있어요
         </Text>
       ) : null}
 
       {!isEndingConversation ? (
-        <View className="relative z-20 mb-6 h-28 w-full items-center justify-center">
+        <View
+          className="relative z-20 mb-6 h-28 w-full items-center justify-center"
+          style={styles.raisedConversationSurface}
+        >
           <View className="w-80 flex-row items-center justify-between">
             <View className="h-16 w-16 items-center justify-center">
               <Pressable
@@ -1171,7 +1523,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
 
             <View className="h-24 w-24 items-center justify-center">
               <Pressable
-                accessibilityLabel={isMonitoring ? '음소거' : '녹음 시작'}
+                accessibilityLabel={conversationStatus.label}
                 accessibilityRole="button"
                 className={`h-24 w-24 items-center justify-center ${
                   isVoiceButtonDisabled ? 'opacity-35' : 'opacity-100'
@@ -1179,11 +1531,19 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
                 disabled={isVoiceButtonDisabled}
                 onPress={handleVoiceButtonPress}
               >
+                {conversationStatus.pulse ? (
+                  <View pointerEvents="none" style={styles.micPulseRing} />
+                ) : null}
+                {isVoiceInputTemporarilyBlocked ? (
+                  <View pointerEvents="none" style={styles.micWaitBadge}>
+                    <Text style={styles.micWaitBadgeText}>!</Text>
+                  </View>
+                ) : null}
                 <Image
                   className="h-28 w-28"
                   resizeMode="contain"
                   source={
-                    isMonitoring && !isVoiceButtonDisabled
+                    conversationStatus.micActive && !isVoiceButtonDisabled
                       ? MIC_ICON
                       : MIC_MUTE_ICON
                   }
@@ -1209,9 +1569,22 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
               ) : null}
             </View>
           </View>
+          <View
+            className="absolute left-0 right-0 top-24 items-center"
+            pointerEvents="none"
+          >
+            <ConversationStatusPill
+              info={conversationStatus}
+              notice={statusNotice}
+            />
+          </View>
         </View>
       ) : (
-        <View className="mb-6 h-28" pointerEvents="none" />
+        <View
+          className="mb-6 h-28"
+          pointerEvents="none"
+          style={styles.raisedConversationSurface}
+        />
       )}
 
       {!isControlsLocked ? (
@@ -1302,13 +1675,326 @@ function clampNumber(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
 }
 
+function getConversationStatusInfo({
+  connectionStatus,
+  isAwaitingAiResponse,
+  isCharacterSpeaking,
+  isEndingConversation,
+  isMonitoring,
+  isSendingVoice,
+  isSpeechActive,
+  isVoiceMonitoringEnabled,
+  previewConnectionStatus,
+  recorderError,
+}: {
+  connectionStatus: string;
+  isAwaitingAiResponse: boolean;
+  isCharacterSpeaking: boolean;
+  isEndingConversation: boolean;
+  isMonitoring: boolean;
+  isSendingVoice: boolean;
+  isSpeechActive: boolean;
+  isVoiceMonitoringEnabled: boolean;
+  previewConnectionStatus: string;
+  recorderError: string | null;
+}): ConversationStatusInfo {
+  if (isEndingConversation) {
+    return {
+      label: '대화를 마무리하고 있어요',
+      detail: '조금만 기다려 주세요.',
+      tone: 'waiting',
+      micActive: false,
+      pulse: false,
+    };
+  }
+
+  if (recorderError) {
+    return {
+      label: '마이크 확인 중',
+      detail: '잠깐만 다시 들어볼게요.',
+      tone: 'error',
+      micActive: false,
+      pulse: false,
+    };
+  }
+
+  if (connectionStatus === 'error') {
+    return {
+      label: '연결 확인 중',
+      detail: '친구와 다시 손잡고 있어요.',
+      tone: 'waiting',
+      micActive: false,
+      pulse: false,
+    };
+  }
+
+  if (connectionStatus === 'reconnecting') {
+    return {
+      label: '다시 연결 중',
+      detail: '연결되면 바로 들을게요.',
+      tone: 'waiting',
+      micActive: false,
+      pulse: false,
+    };
+  }
+
+  if (isCharacterSpeaking) {
+    return {
+      label: '친구 말하는 중',
+      detail: '이번엔 친구 이야기를 들어봐요.',
+      tone: 'speaking',
+      micActive: false,
+      pulse: false,
+    };
+  }
+
+  if (isSendingVoice || isAwaitingAiResponse) {
+    return {
+      label: '생각하는 중',
+      detail: '조금만 기다리면 대답할게요.',
+      tone: 'waiting',
+      micActive: false,
+      pulse: false,
+    };
+  }
+
+  if (!isVoiceMonitoringEnabled) {
+    return {
+      label: '마이크 쉬는 중',
+      detail: '마이크를 누르면 다시 들을게요.',
+      tone: 'muted',
+      micActive: false,
+      pulse: false,
+    };
+  }
+
+  if (isSpeechActive) {
+    return {
+      label: '듣는 중',
+      detail:
+        previewConnectionStatus === 'unavailable'
+          ? '실시간 자막은 잠시 쉬고 있어요.'
+          : '하고 싶은 말을 편하게 해봐요.',
+      tone: 'listening',
+      micActive: true,
+      pulse: true,
+    };
+  }
+
+  if (isMonitoring) {
+    return {
+      label: '마이크 켜짐',
+      detail: '말을 시작하면 들을게요.',
+      tone: 'muted',
+      micActive: true,
+      pulse: false,
+    };
+  }
+
+  return {
+    label: '준비 중',
+    detail: '잠시 후 다시 들을게요.',
+    tone: 'muted',
+    micActive: false,
+    pulse: false,
+  };
+}
+
+function ConversationStatusPill({
+  info,
+  notice,
+}: {
+  info: ConversationStatusInfo;
+  notice: string | null;
+}) {
+  return (
+    <View style={[styles.statusPill, styles[`${info.tone}StatusPill`]]}>
+      <View style={styles.statusPillIconWrap}>
+        <View style={[styles.statusPillDot, styles[`${info.tone}StatusDot`]]} />
+      </View>
+      <View style={styles.statusPillTextWrap}>
+        <Text
+          ellipsizeMode="tail"
+          numberOfLines={1}
+          style={styles.statusPillLabel}
+        >
+          {notice ?? info.label}
+        </Text>
+        {notice ? (
+          <Text
+            ellipsizeMode="tail"
+            numberOfLines={1}
+            style={styles.statusPillDetail}
+          >
+            {info.label}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  raisedConversationSurface: {
+    transform: [{ translateY: -CONVERSATION_SURFACE_RAISE_OFFSET }],
+  },
   characterFieldOverlay: {
     bottom: 0,
     left: 0,
     position: 'absolute',
     right: 0,
     top: 0,
+  },
+  previewBubble: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#D9E7FF',
+    borderRadius: 18,
+    borderWidth: 2,
+    elevation: 3,
+    left: 28,
+    maxWidth: '72%',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    position: 'absolute',
+    shadowColor: '#000000',
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    top: '42%',
+    zIndex: 12,
+  },
+  previewBubbleTail: {
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 2,
+    borderColor: '#D9E7FF',
+    borderLeftWidth: 2,
+    height: 14,
+    left: -8,
+    position: 'absolute',
+    top: 18,
+    transform: [{ rotate: '45deg' }],
+    width: 14,
+  },
+  previewBubbleText: {
+    color: '#24324B',
+    fontSize: 16,
+    fontWeight: '700',
+    lineHeight: 22,
+  },
+  statusPill: {
+    alignItems: 'center',
+    alignSelf: 'center',
+    borderRadius: 22,
+    borderWidth: 2,
+    elevation: 3,
+    flexDirection: 'row',
+    marginTop: 4,
+    maxWidth: '92%',
+    minHeight: 34,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    shadowColor: '#000000',
+    shadowOffset: { height: 2, width: 0 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+  },
+  readyStatusPill: {
+    backgroundColor: '#FFFDF3',
+    borderColor: '#FEDA33',
+  },
+  listeningStatusPill: {
+    backgroundColor: '#EFFBFF',
+    borderColor: '#66D4FF',
+  },
+  waitingStatusPill: {
+    backgroundColor: '#FFF8E2',
+    borderColor: '#FCBB04',
+  },
+  speakingStatusPill: {
+    backgroundColor: '#F4FFE8',
+    borderColor: '#A9E241',
+  },
+  mutedStatusPill: {
+    backgroundColor: '#F6F6F6',
+    borderColor: '#D7D7D7',
+  },
+  errorStatusPill: {
+    backgroundColor: '#FFF0F0',
+    borderColor: '#FF8A8A',
+  },
+  statusPillIconWrap: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.72)',
+    borderRadius: 11,
+    height: 20,
+    justifyContent: 'center',
+    marginRight: 6,
+    width: 20,
+  },
+  statusPillDot: {
+    borderRadius: 5,
+    height: 10,
+    width: 10,
+  },
+  readyStatusDot: {
+    backgroundColor: '#FEDA33',
+  },
+  listeningStatusDot: {
+    backgroundColor: '#00BFFF',
+  },
+  waitingStatusDot: {
+    backgroundColor: '#FCBB04',
+  },
+  speakingStatusDot: {
+    backgroundColor: '#81DD30',
+  },
+  mutedStatusDot: {
+    backgroundColor: '#BDBDBD',
+  },
+  errorStatusDot: {
+    backgroundColor: '#FF5A5A',
+  },
+  statusPillTextWrap: {
+    flexShrink: 1,
+  },
+  statusPillLabel: {
+    color: '#24324B',
+    fontSize: 12,
+    fontWeight: '800',
+    lineHeight: 15,
+  },
+  statusPillDetail: {
+    color: 'rgba(36, 50, 75, 0.62)',
+    fontSize: 9,
+    fontWeight: '700',
+    lineHeight: 11,
+  },
+  micPulseRing: {
+    borderColor: 'rgba(102, 212, 255, 0.52)',
+    borderRadius: 58,
+    borderWidth: 4,
+    height: 116,
+    position: 'absolute',
+    width: 116,
+  },
+  micWaitBadge: {
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FCBB04',
+    borderRadius: 15,
+    borderWidth: 2,
+    height: 30,
+    justifyContent: 'center',
+    position: 'absolute',
+    right: 2,
+    top: 2,
+    width: 30,
+    zIndex: 3,
+  },
+  micWaitBadgeText: {
+    color: '#FC9B04',
+    fontSize: 16,
+    fontWeight: '900',
+    lineHeight: 18,
   },
   conversationSettingsPopover: {
     backgroundColor: 'rgba(255, 255, 255, 0.96)',
@@ -1436,7 +2122,7 @@ function ConversationHistoryModal({
       <View className="flex-1 bg-black/45 px-5 py-10">
         <View className="flex-1 rounded-2xl bg-white px-4 py-4">
           <View className="mb-4 flex-row items-center justify-between">
-            <Text className="p-3 font-cafe text-2xl text-black">지난 대화</Text>
+            <Text className="p-3 font-cafe text-2xl text-black">대화 기록</Text>
             <Pressable
               accessibilityRole="button"
               className="h-9 w-9 items-center justify-center rounded-full bg-background-base"
@@ -1461,7 +2147,7 @@ function ConversationHistoryModal({
             ) : errorMessage ? (
               <HistoryStateText isError text={errorMessage} />
             ) : messages.length === 0 ? (
-              <HistoryStateText text="아직 대화 기록이 없어요" />
+              <HistoryStateText text="아직 나눈 이야기가 없어요." />
             ) : (
               messages.map((message) => (
                 <View

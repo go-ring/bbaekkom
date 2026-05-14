@@ -22,7 +22,9 @@ import { getCharacterMinutes } from '../../utils/collection/characterDisplay';
 
 const DETAIL_CARD_GAP = 12;
 const DETAIL_CARD_SIDE_PEEK = 28;
-const DETAIL_RAIL_RESERVED_HEIGHT = 140;
+const DETAIL_SECTION_TOP_PADDING = 32;
+const DETAIL_RAIL_FALLBACK_HEIGHT = 128;
+const DETAIL_RAIL_GAP = 12;
 const SCREEN_HORIZONTAL_PADDING = 40;
 
 function CharacterInventoryScreen({
@@ -121,6 +123,9 @@ function CharacterInventoryScreen({
   >(selectedCharacterId);
   const highlightedCharacterIdRef = useRef<number | null>(selectedCharacterId);
   const [inventoryContentHeight, setInventoryContentHeight] = useState(0);
+  const [inventoryRailHeight, setInventoryRailHeight] = useState(
+    DETAIL_RAIL_FALLBACK_HEIGHT,
+  );
   const { width } = useWindowDimensions();
   const detailCarouselWidth = Math.max(width - SCREEN_HORIZONTAL_PADDING, 1);
   const detailCardWidth = Math.max(
@@ -134,7 +139,13 @@ function CharacterInventoryScreen({
   );
   const detailPanelMaxHeight =
     inventoryContentHeight > 0
-      ? Math.max(260, inventoryContentHeight - DETAIL_RAIL_RESERVED_HEIGHT)
+      ? Math.max(
+          260,
+          inventoryContentHeight -
+            inventoryRailHeight -
+            DETAIL_SECTION_TOP_PADDING -
+            DETAIL_RAIL_GAP,
+        )
       : undefined;
   const selectedCharacterIndex = selectedCharacterId
     ? characters.findIndex(
@@ -464,12 +475,24 @@ function CharacterInventoryScreen({
               })}
             </ScrollView>
 
-            <CharacterInventoryRail
-              characters={characters}
-              highlightedCharacterId={highlightedCharacterId}
-              onCharacterPress={handleRailCharacterPress}
-              scrollTargetCharacterId={highlightedCharacterId}
-            />
+            <View
+              onLayout={(event) => {
+                const nextHeight = event.nativeEvent.layout.height;
+
+                setInventoryRailHeight((currentHeight) =>
+                  Math.abs(currentHeight - nextHeight) < 1
+                    ? currentHeight
+                    : nextHeight,
+                );
+              }}
+            >
+              <CharacterInventoryRail
+                characters={characters}
+                highlightedCharacterId={highlightedCharacterId}
+                onCharacterPress={handleRailCharacterPress}
+                scrollTargetCharacterId={highlightedCharacterId}
+              />
+            </View>
           </View>
         ) : (
           <EmptyCharacterState />

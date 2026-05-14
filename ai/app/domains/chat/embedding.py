@@ -101,6 +101,10 @@ def _load_embedding_model():
     return _tokenizer, _model, _device
 
 
+async def preload_chat_embedding_model() -> None:
+    await asyncio.to_thread(_load_embedding_model)
+
+
 def _mean_pool(
     token_embeddings: torch.Tensor,
     attention_mask: torch.Tensor,

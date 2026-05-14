@@ -125,6 +125,10 @@ async def get_qwen3_asr_model() -> Any:
     return _model
 
 
+async def preload_qwen3_asr_model() -> None:
+    await get_qwen3_asr_model()
+
+
 def _extract_transcription_text(results: Any) -> str:
     """
     qwen-asr 결과 객체에서 실제 텍스트만 안전하게 추출합니다.

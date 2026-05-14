@@ -1,9 +1,10 @@
-﻿from fastapi import APIRouter, Depends, File, Form, Path, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Path, UploadFile, WebSocket
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.redis_client import get_redis
+from app.domains.chat.preview_streaming import handle_chat_preview_stream
 from app.domains.chat.schemas import (
     ChatMessageProcessResponse,
     ChatSessionFinalizeRequest,
@@ -54,6 +55,14 @@ async def process_message(
         file=file,
         is_interrupted=is_interrupted,
     )
+
+
+@router.websocket("/{chat_session_id}/messages/preview/stream")
+async def preview_message_stream(
+    websocket: WebSocket,
+    chat_session_id: int = Path(...),
+) -> None:
+    await handle_chat_preview_stream(websocket=websocket, chat_session_id=chat_session_id)
 
 
 @router.post(

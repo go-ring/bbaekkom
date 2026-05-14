@@ -1,8 +1,10 @@
 ﻿from fastapi import FastAPI, Depends
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
+from app.core.model_preload import preload_conversation_models
 from app.core.exceptions import BaseAppException
 from app.core.handlers import (
     app_exception_handler,
@@ -35,6 +37,7 @@ for logger_name in [
     "app.domains.chat.generation",
     "app.domains.chat.service",
     "app.domains.chat.summary",
+    "app.core.model_preload",
     "app.domains.character_generation.service",
     "app.domains.character_persona.service",
     "app.domains.vision_detector.service",
@@ -44,9 +47,17 @@ for logger_name in [
 ]:
     logging.getLogger(logger_name).setLevel(logging.INFO)
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    await preload_conversation_models()
+    yield
+
+
 app = FastAPI(
     title="Bbaekkom AI Server",
-    version="0.1.0"
+    version="0.1.0",
+    lifespan=lifespan,
 )
 
 # 전역 예외 핸들러 등록

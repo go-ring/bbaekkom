@@ -27,6 +27,14 @@ export function subscribeConversation({
   onReconnected,
   onReconnecting,
 }: SubscribeConversationParams): ConversationSubscription {
+  let handlers: Partial<SubscribeConversationParams> = {
+    onInit,
+    onConversation,
+    onEnd,
+    onError,
+    onReconnected,
+    onReconnecting,
+  };
   let didClose = false;
   let didRetryAuth = false;
   let currentEventSource: EventSource<ChatSseEventName> | null = null;
@@ -61,24 +69,38 @@ export function subscribeConversation({
     currentEventSource = eventSource;
 
     eventSource.addEventListener('init', (event) => {
+      const wasRecoveringConnection = isRecoveringConnection;
+
       didRetryAuth = false;
       reconnectAttempt = 0;
+      isRecoveringConnection = false;
       shouldReconnectOnForeground = false;
       clearReconnectingNoticeTimer();
-      handleEventData<ChatSseInitEvent>(event, onInit, onError);
+      handleEventData<ChatSseInitEvent>(
+        event,
+        handlers.onInit,
+        handlers.onError,
+      );
 
-      if (isRecoveringConnection) {
-        isRecoveringConnection = false;
-        onReconnected?.();
+      if (wasRecoveringConnection) {
+        handlers.onReconnected?.();
       }
     });
 
     eventSource.addEventListener('conversation', (event) => {
-      handleEventData<ChatConversationEvent>(event, onConversation, onError);
+      handleEventData<ChatConversationEvent>(
+        event,
+        handlers.onConversation,
+        handlers.onError,
+      );
     });
 
     eventSource.addEventListener('end', (event) => {
-      handleEventData<ChatSseEndEvent>(event, onEnd, onError);
+      handleEventData<ChatSseEndEvent>(
+        event,
+        handlers.onEnd,
+        handlers.onError,
+      );
       didClose = true;
       shouldReconnectOnForeground = false;
       clearReconnectTimer();
@@ -91,7 +113,7 @@ export function subscribeConversation({
       handleSseError(event, eventSource).catch((error) => {
         if (!didClose) {
           didClose = true;
-          onError?.(
+          handlers.onError?.(
             error instanceof Error ? error : new Error('SSE connection error.'),
           );
           clearReconnectTimer();
@@ -129,7 +151,7 @@ export function subscribeConversation({
           clearReconnectTimer();
           clearReconnectingNoticeTimer();
           appStateSubscription.remove();
-          onError?.(
+          handlers.onError?.(
             refreshError instanceof Error
               ? refreshError
               : new Error('SSE authentication failed.'),
@@ -204,7 +226,7 @@ export function subscribeConversation({
       reconnectingNoticeTimer = null;
 
       if (!didClose && isRecoveringConnection && appState === 'active') {
-        onReconnecting?.();
+        handlers.onReconnecting?.();
       }
     }, SSE_RECONNECTING_NOTICE_DELAY_MS);
   }
@@ -224,7 +246,7 @@ export function subscribeConversation({
     clearReconnectTimer();
     clearReconnectingNoticeTimer();
     appStateSubscription.remove();
-    onError?.(error);
+    handlers.onError?.(error);
   }
 
   function handleAppStateChange(nextAppState: AppStateStatus) {
@@ -260,6 +282,12 @@ export function subscribeConversation({
       appStateSubscription.remove();
       currentEventSource?.removeAllEventListeners();
       currentEventSource?.close();
+    },
+    updateHandlers: (nextHandlers) => {
+      handlers = {
+        ...handlers,
+        ...nextHandlers,
+      };
     },
   };
 }

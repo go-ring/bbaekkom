@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     redis_host: str
     redis_port: int
 
+    preload_conversation_models_on_startup: bool = True
+    preload_fail_fast: bool = True
+
     project_name: str = "Bbaekkom AI Server"
 
     class Config:
