@@ -205,11 +205,10 @@ const TABLE_OF_GROWTH_ICON_STYLE = {
 } as const;
 
 const DEVELOPMENT_HAPPY_BBAEKKOM_IMAGE_STYLE = {
-  height: 125,
-  right: -11,
-  top: 660,
-  width: 117,
-  zIndex: 20,
+  bottom: -8,
+  height: 96,
+  right: 8,
+  width: 90,
 } as const;
 
 const COVER_STAT_VALUE_POSITION_BY_VARIANT = {
@@ -1241,12 +1240,6 @@ function DevelopmentBars({ report }: DevelopmentBarsProps) {
 
   return (
     <View className="relative gap-5 pt-1">
-      <Image
-        source={HAPPY_BBAEKKOM_IMAGE}
-        className="absolute"
-        resizeMode="contain"
-        style={DEVELOPMENT_HAPPY_BBAEKKOM_IMAGE_STYLE}
-      />
       <View
         className="rounded-3xl bg-white px-5 py-5"
         style={REPORT_YELLOW_SHADOW_STYLE}
@@ -1583,7 +1576,7 @@ function DevelopmentSummaryCard({ lines }: { lines: string[] }) {
 
   return (
     <View
-      className="mt-5 rounded-3xl px-5 py-4"
+      className="relative mt-5 overflow-hidden rounded-3xl px-5 pb-8 pt-4"
       style={{ backgroundColor: 'rgba(248, 244, 255, 0.9)' }}
     >
       <View className="mb-3 flex-row items-center">
@@ -1616,7 +1609,13 @@ function DevelopmentSummaryCard({ lines }: { lines: string[] }) {
           </Text>
         </View>
       ))}
-      <View className="h-10" />
+      <View className="h-14" />
+      <Image
+        source={HAPPY_BBAEKKOM_IMAGE}
+        className="absolute"
+        resizeMode="contain"
+        style={DEVELOPMENT_HAPPY_BBAEKKOM_IMAGE_STYLE}
+      />
     </View>
   );
 }
