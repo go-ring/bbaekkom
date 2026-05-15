@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 
 import { getRecentCharacter } from '../../api/character/getRecentCharacter';
+import { getCharacterCreationLimit } from '../../api/character/getCharacterCreationLimit';
 import ConversationLoadingScreen from '../../components/conversation/ConversationLoadingScreen';
 import LoadingIndicator from '../../components/common/LoadingIndicator';
 import NewFriendCard from '../../components/home/NewFriendCard';
@@ -79,6 +80,14 @@ function HomeScreen({
     queryKey: ['recentCharacter', selectedProfileId],
     queryFn: () => getRecentCharacter(selectedProfileId as number),
     enabled: selectedProfileId !== null,
+  });
+
+  const characterCreationLimitQuery = useQuery({
+    queryKey: ['characterCreationLimit', selectedProfileId],
+    queryFn: () =>
+      getCharacterCreationLimit({ profileId: selectedProfileId as number }),
+    enabled: selectedProfileId !== null,
+    staleTime: 1000 * 30,
   });
 
   const recentCharacter = recentCharacterQuery.data ?? null;
@@ -181,6 +190,13 @@ function HomeScreen({
 
               <NewFriendCard
                 cardWidth={cardWidth}
+                creationLimit={characterCreationLimitQuery.data ?? null}
+                hasCreationLimitError={characterCreationLimitQuery.isError}
+                isCreationLimitLoading={
+                  selectedProfileId === null ||
+                  characterCreationLimitQuery.isLoading ||
+                  characterCreationLimitQuery.isFetching
+                }
                 layout={HOME_CARD_LAYOUT}
                 onPress={handleNewFriendPress}
               />
@@ -219,7 +235,7 @@ const HOME_CARD_LAYOUT: HomeCardLayout = {
   buttonTopMargin: 28,
   descriptionTopMargin: 16,
   heroHeight: 246,
-  heroTopMargin: 80,
+  heroTopMargin: 48,
   imageHeight: 292,
   imageWidth: 330,
   recentImageSize: 275,

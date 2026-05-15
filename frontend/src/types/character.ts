@@ -115,6 +115,14 @@ export type DeleteCharacterParams = GetCharacterDetailParams;
 
 export type DeleteCharacterResult = null;
 
+export type CharacterCreationLimit = {
+  dailyLimit: number;
+  usedCount: number;
+  remainingCount: number;
+  canCreate: boolean;
+  resetAt: string;
+};
+
 export type ObjectCandidateBoundingBox = {
   x: number;
   y: number;

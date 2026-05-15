@@ -17,6 +17,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 
 import { createCharacter } from '../../api/character/createCharacter';
+import { getCharacterCreationLimit } from '../../api/character/getCharacterCreationLimit';
 import { createObjectCandidate } from '../../api/character/createObjectCandidate';
 import { updateCharacterName } from '../../api/character/updateCharacterName';
 import type { ApiResponse } from '../../api/api';
@@ -26,6 +27,7 @@ import DetailHeader from '../../components/common/DetailHeader';
 import { useSelectedProfile } from '../../hooks/profile/useSelectedProfile';
 import { useObjectPhotoStore } from '../../store/useObjectPhotoStore';
 import type {
+  CharacterCreationLimit,
   CharacterPage,
   CreateCharacterResult,
   ObjectCandidate,
@@ -49,6 +51,11 @@ function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
   const [creationErrorMessage, setCreationErrorMessage] = useState('');
   const [isCreationErrorModalVisible, setIsCreationErrorModalVisible] =
     useState(false);
+  const [creationLimitForModal, setCreationLimitForModal] =
+    useState<CharacterCreationLimit | null>(null);
+  const [isCreationLimitModalVisible, setIsCreationLimitModalVisible] =
+    useState(false);
+  const [isCheckingCreationLimit, setIsCheckingCreationLimit] = useState(false);
   const [isCreationLoadingVisible, setIsCreationLoadingVisible] =
     useState(false);
   const requestedImageKeyRef = useRef<string | null>(null);
@@ -162,6 +169,9 @@ function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
       queryClient.invalidateQueries({
         queryKey: ['characters', selectedProfileId],
       });
+      queryClient.invalidateQueries({
+        queryKey: ['characterCreationLimit', selectedProfileId],
+      });
     },
   });
 
@@ -241,7 +251,11 @@ function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
   const isCheckingCandidate = candidateMutation.isPending;
   const isCreatingCharacter = characterMutation.isPending;
   const isSavingName = nameMutation.isPending;
-  const isBusy = isCheckingCandidate || isCreatingCharacter || isSavingName;
+  const isBusy =
+    isCheckingCandidate ||
+    isCheckingCreationLimit ||
+    isCreatingCharacter ||
+    isSavingName;
   const displayImageUri = selectedImage?.uri ?? candidate?.previewImageUrl;
   const hasCandidate = Boolean(candidate);
   const hasCreatedCharacter = Boolean(createdCharacter);
@@ -252,15 +266,58 @@ function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
     trimmedName.length <= MAX_CHARACTER_NAME_LENGTH &&
     !isBusy;
 
-  function handleConfirmPress() {
-    if (!candidate || isBusy) {
+  async function handleConfirmPress() {
+    if (!candidate || !selectedProfileId || isBusy) {
       return;
     }
 
     setCreationErrorMessage('');
     setIsCreationErrorModalVisible(false);
+    setIsCheckingCreationLimit(true);
+
+    try {
+      const creationLimit = await queryClient.fetchQuery({
+        queryKey: ['characterCreationLimit', selectedProfileId],
+        queryFn: () =>
+          getCharacterCreationLimit({ profileId: selectedProfileId }),
+        staleTime: 0,
+      });
+
+      setCreationLimitForModal(creationLimit);
+      setIsCreationLimitModalVisible(true);
+    } catch (error) {
+      setCreationErrorMessage(
+        getApiErrorMessage(
+          error,
+          '캐릭터 생성 가능 횟수를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.',
+        ),
+      );
+      setIsCreationErrorModalVisible(true);
+    } finally {
+      setIsCheckingCreationLimit(false);
+    }
+  }
+
+  function handleCreateAfterLimitConfirm() {
+    if (
+      !creationLimitForModal?.canCreate ||
+      creationLimitForModal.remainingCount <= 0
+    ) {
+      setIsCreationLimitModalVisible(false);
+      clearSelectedImage();
+      navigate('Home');
+      return;
+    }
+
+    setIsCreationLimitModalVisible(false);
     setIsCreationLoadingVisible(true);
     characterMutation.mutate();
+  }
+
+  function handleCancelCreationAfterLimitCheck() {
+    setIsCreationLimitModalVisible(false);
+    clearSelectedImage();
+    navigate('Home');
   }
 
   function handleBackHomePress() {
@@ -389,6 +446,27 @@ function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
         title="새 친구를 만들지 못했어요"
         tone="error"
         visible={isCreationErrorModalVisible}
+      />
+      <ActionFeedbackModal
+        message={getCreationLimitModalMessage(creationLimitForModal)}
+        onClose={handleCancelCreationAfterLimitCheck}
+        onPrimaryPress={handleCreateAfterLimitConfirm}
+        onSecondaryPress={
+          creationLimitForModal?.canCreate ? handleRetakePress : undefined
+        }
+        primaryLabel={
+          creationLimitForModal?.canCreate ? '캐릭터 만들기' : '홈으로 돌아가기'
+        }
+        secondaryLabel={
+          creationLimitForModal?.canCreate ? '다시 촬영하기' : undefined
+        }
+        title={
+          creationLimitForModal?.canCreate
+            ? '캐릭터를 만들까요?'
+            : '오늘은 더 만들 수 없어요'
+        }
+        tone={creationLimitForModal?.canCreate ? 'info' : 'error'}
+        visible={isCreationLimitModalVisible}
       />
     </View>
   );
@@ -871,6 +949,20 @@ function getApiErrorMessage(error: unknown, fallback: string) {
   }
 
   return fallback;
+}
+
+function getCreationLimitModalMessage(
+  creationLimit?: CharacterCreationLimit | null,
+) {
+  if (!creationLimit) {
+    return '캐릭터 생성 가능 횟수를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.';
+  }
+
+  if (!creationLimit.canCreate || creationLimit.remainingCount <= 0) {
+    return '오늘 사용할 수 있는 캐릭터 생성 횟수가 없어요. 내일 다시 새로운 친구를 만들어 주세요.';
+  }
+
+  return `오늘 캐릭터 생성 횟수가 ${creationLimit.remainingCount}회 남았어요.\n이 사물로 새 친구를 만들까요?`;
 }
 
 function getCharacterCreationErrorMessage(error: unknown, fallback: string) {
