@@ -84,3 +84,7 @@ report:
   generation:
     cron: ${REPORT_GENERATION_CRON:0 0 0 * * MON}
     zone: ${REPORT_GENERATION_ZONE:Asia/Seoul}
+
+character:
+  creation:
+    daily-limit: ${CHARACTER_CREATION_DAILY_LIMIT:3}

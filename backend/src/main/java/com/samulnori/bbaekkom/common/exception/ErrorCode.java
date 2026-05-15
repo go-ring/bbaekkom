@@ -75,6 +75,7 @@ public enum ErrorCode {
     // ========================
     /** 존재하지 않는 캐릭터 */
     CHARACTER_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 캐릭터입니다."),
+    CHARACTER_DAILY_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "오늘 만들 수 있는 캐릭터를 모두 만들었어요."),
     OBJECT_CANDIDATE_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 객체 후보입니다."),
     OBJECT_CANDIDATE_IMAGE_NOT_FOUND(HttpStatus.NOT_FOUND, "객체 후보 이미지를 찾을 수 없습니다."),
     FACE_STYLE_NOT_FOUND(HttpStatus.NOT_FOUND, "캐릭터 성격에 맞는 얼굴 스타일을 찾을 수 없습니다."),

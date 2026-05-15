@@ -56,6 +56,7 @@ public class CharacterCreateService {
     private final CharacterAiClient characterAiClient;
     private final CharacterImageStorage characterImageStorage;
     private final CharacterThumbnailComposer characterThumbnailComposer;
+    private final CharacterCreationLimitService characterCreationLimitService;
     private final ObjectMapper objectMapper;
 
     public CharacterCreateConfirmResponse confirmCharacterCreation(
@@ -65,6 +66,8 @@ public class CharacterCreateService {
         long startedAt = System.currentTimeMillis();
         String candidateId = request.getCandidateId();
         String stage = "start";
+        CharacterCreationLimitService.CharacterCreationReservation creationReservation = null;
+        boolean characterSaved = false;
         try {
             log.debug(
                     "Character creation confirm started - profileId={}, candidateId={}",
@@ -73,6 +76,9 @@ public class CharacterCreateService {
 
             stage = "validate_profile_owner";
             Profile profile = ownershipValidator.validateProfileOwner(profileId, currentUserId);
+
+            stage = "reserve_creation_slot";
+            creationReservation = characterCreationLimitService.reserveCreationSlot(currentUserId);
 
             stage = "find_object_candidate";
             ObjectCandidateCacheValue candidate = findObjectCandidate(profileId, candidateId);
@@ -144,6 +150,7 @@ public class CharacterCreateService {
 
             stage = "save_character";
             Character character = saveCharacter(profile, faceStyle, aiResponse, storedImages);
+            characterSaved = true;
             log.debug(
                     "Character creation entity saved - profileId={}, candidateId={}, characterId={}, objectName={}",
                     profileId,
@@ -170,6 +177,17 @@ public class CharacterCreateService {
                     System.currentTimeMillis() - startedAt);
             return response;
         } catch (RuntimeException e) {
+            if (creationReservation != null && !characterSaved) {
+                try {
+                    characterCreationLimitService.rollbackCreationSlot(creationReservation);
+                } catch (RuntimeException rollbackException) {
+                    log.warn(
+                            "Character creation slot rollback failed - profileId={}, candidateId={}",
+                            profileId,
+                            candidateId,
+                            rollbackException);
+                }
+            }
             log.warn(
                     "Character creation confirm failed - profileId={}, candidateId={}, stage={}, elapsedMs={}",
                     profileId,
