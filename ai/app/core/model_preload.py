@@ -1,9 +1,9 @@
-import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
 
 from app.core.config import settings
+from app.core.executors import run_cpu_io
 from app.domains.chat.embedding import preload_chat_embedding_model
 from app.domains.stt.engine import preload_qwen3_asr_model
 from app.domains.stt.preprocessing import preload_silero_vad_model
@@ -21,7 +21,7 @@ async def preload_conversation_models() -> None:
     logger.info("Conversation model preload started.")
     started_at = time.perf_counter()
     preload_steps: list[PreloadStep] = [
-        ("silero-vad", lambda: asyncio.to_thread(preload_silero_vad_model)),
+        ("silero-vad", lambda: run_cpu_io(preload_silero_vad_model)),
         ("chat-embedding", preload_chat_embedding_model),
         ("qwen3-asr", preload_qwen3_asr_model),
     ]

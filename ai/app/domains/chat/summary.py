@@ -4,6 +4,7 @@ from typing import Any
 
 from openai import AsyncOpenAI
 
+from app.core.concurrency import LLM_SEMAPHORE
 from app.core.config import settings
 from app.core.exceptions import ChatSummaryGenerationException
 from app.domains.chat.prompts import (
@@ -168,12 +169,13 @@ async def _request_summary_completion(
     max_completion_tokens: int,
 ):
     try:
-        return await client.chat.completions.create(
-            model=settings.gms_model,
-            messages=messages_payload,
-            response_format=SUMMARY_RESPONSE_FORMAT,
-            max_completion_tokens=max_completion_tokens,
-        )
+        async with LLM_SEMAPHORE:
+            return await client.chat.completions.create(
+                model=settings.gms_model,
+                messages=messages_payload,
+                response_format=SUMMARY_RESPONSE_FORMAT,
+                max_completion_tokens=max_completion_tokens,
+            )
     except Exception as exc:
         logger.exception("Chat summary LLM call failed: %s", str(exc))
         raise ChatSummaryGenerationException(data={"detail": str(exc)}) from exc

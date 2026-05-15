@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import threading
 import time
@@ -8,6 +7,7 @@ import torch
 import torch.nn.functional as F
 from transformers import AutoModel, AutoTokenizer
 
+from app.core.executors import run_local_inference
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +28,7 @@ async def create_chat_message_embeddings(
     if not texts:
         return []
 
-    return await asyncio.to_thread(_create_embeddings_sync, texts, input_type)
+    return await run_local_inference(_create_embeddings_sync, texts, input_type)
 
 
 def _create_embeddings_sync(
@@ -102,7 +102,7 @@ def _load_embedding_model():
 
 
 async def preload_chat_embedding_model() -> None:
-    await asyncio.to_thread(_load_embedding_model)
+    await run_local_inference(_load_embedding_model)
 
 
 def _mean_pool(

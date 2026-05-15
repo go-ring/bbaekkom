@@ -1,4 +1,3 @@
-import asyncio
 import base64
 import json
 import logging
@@ -11,7 +10,9 @@ from google.api_core.client_options import ClientOptions
 from google.cloud import texttospeech
 from google.oauth2 import service_account
 
+from app.core.concurrency import TTS_SEMAPHORE
 from app.core.config import settings
+from app.core.executors import run_tts
 from app.core.exceptions import TTSProviderException, TTSValidationException
 from app.domains.tts.schemas import (
     TtsAudioResponse,
@@ -54,12 +55,26 @@ async def synthesize_speech(request: TtsSynthesizeRequest) -> TtsSynthesizeRespo
     )
 
     try:
-        audio_content = await asyncio.to_thread(
-            _generate_tts_audio,
-            text=text,
-            voice_name=voice_name,
-            style_prompt=style_prompt,
-        )
+        queue_wait_started_at = time.perf_counter()
+        async with TTS_SEMAPHORE:
+            queue_wait_ms = int((time.perf_counter() - queue_wait_started_at) * 1000)
+            tts_started_at = time.perf_counter()
+            logger.info(
+                "TTS concurrency acquired - chat_session_id=%s queueWaitMs=%s",
+                request.chat_session_id,
+                queue_wait_ms,
+            )
+            audio_content = await run_tts(
+                _generate_tts_audio,
+                text=text,
+                voice_name=voice_name,
+                style_prompt=style_prompt,
+            )
+            logger.info(
+                "TTS synthesis completed - chat_session_id=%s elapsedMs=%s",
+                request.chat_session_id,
+                int((time.perf_counter() - tts_started_at) * 1000),
+            )
 
         return TtsSynthesizeResponse(
             status=200,

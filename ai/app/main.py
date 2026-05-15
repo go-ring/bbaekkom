@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from app.core.model_preload import preload_conversation_models
+from app.core.executors import shutdown_executors
 from app.core.exceptions import BaseAppException
 from app.core.handlers import (
     app_exception_handler,
@@ -38,6 +39,7 @@ for logger_name in [
     "app.domains.chat.service",
     "app.domains.chat.summary",
     "app.core.model_preload",
+    "app.domains.stt.engine",
     "app.domains.tts.service",
     "app.domains.character_generation.service",
     "app.domains.character_persona.service",
@@ -52,7 +54,10 @@ for logger_name in [
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await preload_conversation_models()
-    yield
+    try:
+        yield
+    finally:
+        shutdown_executors()
 
 
 app = FastAPI(

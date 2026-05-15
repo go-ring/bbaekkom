@@ -1,8 +1,9 @@
-import asyncio
 from collections import Counter
 
 from kiwipiepy import Kiwi
 from pydantic import BaseModel
+
+from app.core.executors import run_cpu_io
 
 kiwi = Kiwi()
 
@@ -39,5 +40,4 @@ def _compute_word_frequency(utterances: list[str]) -> WordFrequencyResult:
 
 
 async def analyze_word_frequency(utterances: list[str]) -> WordFrequencyResult:
-    loop = asyncio.get_running_loop()
-    return await loop.run_in_executor(None, _compute_word_frequency, utterances)
+    return await run_cpu_io(_compute_word_frequency, utterances)

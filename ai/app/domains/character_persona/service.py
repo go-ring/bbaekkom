@@ -11,7 +11,9 @@ import requests
 from fastapi import UploadFile
 from PIL import Image, UnidentifiedImageError
 
+from app.core.concurrency import CHARACTER_PERSONA_SEMAPHORE
 from app.core.config import settings
+from app.core.executors import run_external_api
 from app.core.exceptions import LLMException, ValidationException
 from app.domains.character_persona.prompts import (
     AvailableVoiceType,
@@ -352,7 +354,19 @@ async def _post_to_gms(payload: dict[str, Any]) -> dict[str, Any]:
         bool(payload.get("contents")),
     )
 
-    body_text = await asyncio.to_thread(_send_gms_request, body)
+    queue_wait_started_at = asyncio.get_running_loop().time()
+    async with CHARACTER_PERSONA_SEMAPHORE:
+        queue_wait_ms = int((asyncio.get_running_loop().time() - queue_wait_started_at) * 1000)
+        request_started_at = asyncio.get_running_loop().time()
+        logger.info(
+            "Character persona concurrency acquired - queueWaitMs=%s",
+            queue_wait_ms,
+        )
+        body_text = await run_external_api(_send_gms_request, body)
+        logger.info(
+            "Character persona external call completed - elapsedMs=%s",
+            int((asyncio.get_running_loop().time() - request_started_at) * 1000),
+        )
 
     try:
         return json.loads(body_text)

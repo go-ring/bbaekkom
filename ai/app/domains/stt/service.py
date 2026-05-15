@@ -1,7 +1,7 @@
-import asyncio
 import logging
 import os
 
+from app.core.executors import run_cpu_io
 from app.core.exceptions import STTModelException, STTValidationException
 from app.domains.stt.engine import transcribe_preprocessed_audio
 from app.domains.stt.preprocessing import preprocess_for_stt
@@ -18,7 +18,7 @@ async def transcribe_audio(file_path: str) -> str:
     preprocessed_path: str | None = None
 
     try:
-        preprocess_result = await asyncio.to_thread(preprocess_for_stt, file_path)
+        preprocess_result = await run_cpu_io(preprocess_for_stt, file_path)
         preprocessed_path = preprocess_result.file_path
         text = await transcribe_preprocessed_audio(preprocessed_path)
         if not text.strip():

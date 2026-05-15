@@ -6,6 +6,7 @@ import logging
 import re
 import shutil
 import struct
+import time
 import uuid
 import zlib
 from dataclasses import dataclass
@@ -18,7 +19,9 @@ from urllib.request import Request, urlopen
 from fastapi import UploadFile
 from PIL import Image
 
+from app.core.concurrency import CHARACTER_IMAGE_SEMAPHORE
 from app.core.config import settings
+from app.core.executors import run_cpu_io, run_external_api
 from app.core.exceptions import LLMException, ValidationException
 from app.domains.vision_generator.background_removal import remove_background_with_birefnet
 from app.domains.vision_generator.face_parts import extract_face_assets
@@ -105,7 +108,7 @@ async def generate_character_image_data(
         image=uploaded_image,
     )
     try:
-        return _build_character_generation_data(generated_image)
+        return await run_cpu_io(_build_character_generation_data, generated_image)
     finally:
         _cleanup_generated_image_artifacts(generated_image)
 
@@ -122,7 +125,7 @@ async def generate_gpt_character_image(
         generated_image = _extract_gpt_generated_image(response_json)
 
         try:
-            return _attach_saved_image_metadata(generated_image), final_prompt
+            return await run_cpu_io(_attach_saved_image_metadata, generated_image), final_prompt
         except LLMException as error:
             if (error.data or {}).get("reason") != "invalid_face_layout":
                 raise
@@ -147,7 +150,22 @@ async def _post_to_gpt_image_edit_with_retry(
 ) -> dict:
     for attempt in range(1, GPT_IMAGE_MAX_ATTEMPTS + 1):
         try:
-            return await asyncio.to_thread(_post_to_gpt_image_edit, image, prompt)
+            queue_wait_started_at = time.perf_counter()
+            async with CHARACTER_IMAGE_SEMAPHORE:
+                queue_wait_ms = int((time.perf_counter() - queue_wait_started_at) * 1000)
+                request_started_at = time.perf_counter()
+                logger.info(
+                    "Character image concurrency acquired - provider=%s queueWaitMs=%s",
+                    GPT_IMAGE_PROVIDER,
+                    queue_wait_ms,
+                )
+                response = await run_external_api(_post_to_gpt_image_edit, image, prompt)
+                logger.info(
+                    "Character image external call completed - provider=%s elapsedMs=%s",
+                    GPT_IMAGE_PROVIDER,
+                    int((time.perf_counter() - request_started_at) * 1000),
+                )
+                return response
         except LLMException as error:
             status_code = (error.data or {}).get("status_code")
             if (
@@ -183,9 +201,23 @@ async def generate_character_image(
         prompt=final_prompt,
     )
 
-    response_json = await asyncio.to_thread(_post_to_gms, payload)
+    queue_wait_started_at = time.perf_counter()
+    async with CHARACTER_IMAGE_SEMAPHORE:
+        queue_wait_ms = int((time.perf_counter() - queue_wait_started_at) * 1000)
+        request_started_at = time.perf_counter()
+        logger.info(
+            "Character image concurrency acquired - provider=%s queueWaitMs=%s",
+            GEMINI_PROVIDER,
+            queue_wait_ms,
+        )
+        response_json = await run_external_api(_post_to_gms, payload)
+        logger.info(
+            "Character image external call completed - provider=%s elapsedMs=%s",
+            GEMINI_PROVIDER,
+            int((time.perf_counter() - request_started_at) * 1000),
+        )
     image = _extract_generated_image(response_json)
-    return _attach_saved_image_metadata(image), final_prompt
+    return await run_cpu_io(_attach_saved_image_metadata, image), final_prompt
 
 
 async def _generate_image_by_provider(

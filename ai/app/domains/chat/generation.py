@@ -9,6 +9,7 @@ from openai import AsyncOpenAI
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.concurrency import LLM_SEMAPHORE
 from app.core.config import settings
 from app.core.exceptions import (
     BaseAppException,
@@ -138,8 +139,12 @@ async def _generate_openai_structured_completion(
         "temperature": 0.0,
     }
 
-    started_at = time.perf_counter()
-    response = await client.chat.completions.create(**request_body)
+    queue_wait_started_at = time.perf_counter()
+    async with LLM_SEMAPHORE:
+        queue_wait_ms = int((time.perf_counter() - queue_wait_started_at) * 1000)
+        logger.info("Chat LLM concurrency acquired - queueWaitMs=%s", queue_wait_ms)
+        started_at = time.perf_counter()
+        response = await client.chat.completions.create(**request_body)
     raw_content = (response.choices[0].message.content or "").strip()
     return StructuredLLMResponse(
         raw_content=raw_content,

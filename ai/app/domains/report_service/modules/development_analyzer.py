@@ -11,7 +11,6 @@
   - 발달 요약 — LLM
 """
 
-import asyncio
 import json
 import logging
 import re
@@ -22,6 +21,7 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel, field_validator
 
 from app.core.config import settings
+from app.core.executors import run_cpu_io
 from app.core.exceptions import LLMException
 from app.domains.report_service.prompts import DEVELOPMENT_ANALYSIS_PROMPT, UTTERANCE_FILTER_PROMPT
 
@@ -307,10 +307,7 @@ async def analyze_development_status(
 
     valid_utterances = await _llm_select_utterances(rule_filtered)
 
-    loop = asyncio.get_running_loop()
-    mlu_score, rule_pct = await loop.run_in_executor(
-        None, _compute_rule_metrics, valid_utterances
-    )
+    mlu_score, rule_pct = await run_cpu_io(_compute_rule_metrics, valid_utterances)
 
     mlu_peer_avg_score = _get_mlu_peer_avg(birth_date)
 

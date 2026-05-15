@@ -23,6 +23,17 @@ class Settings(BaseSettings):
         "비슷하게 들리더라도 문맥상 자연스러운 한국어 표현을 우선하세요. "
     )
     
+    qwen_model_pool_size: int = Field(default=2, ge=1)
+    qwen_max_concurrency: int = Field(default=2, ge=1)
+    llm_max_concurrency: int = Field(default=32, ge=1)
+    tts_max_concurrency: int = Field(default=12, ge=1)
+    character_persona_max_concurrency: int = Field(default=16, ge=1)
+    character_image_max_concurrency: int = Field(default=6, ge=1)
+    external_api_thread_pool_size: int = Field(default=24, ge=1)
+    tts_thread_pool_size: int = Field(default=12, ge=1)
+    local_inference_thread_pool_size: int = Field(default=4, ge=1)
+    cpu_io_thread_pool_size: int = Field(default=6, ge=1)
+
     google_cloud_project: str = ""
     google_cloud_region: str = "global"
     google_service_account_base64: str = ""
