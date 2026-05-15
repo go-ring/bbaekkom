@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import logging
+import re
 import time
 from functools import lru_cache
 
@@ -25,8 +26,12 @@ logger = logging.getLogger(__name__)
 MAX_TTS_PROMPT_BYTES = 4000
 MAX_TTS_TOTAL_BYTES = 8000
 TTS_RATE_LIMIT_STATUS = 429
+TTS_SAFETY_BLOCK_STATUS = 400
 TTS_MAX_RETRIES = 2
 TTS_RETRY_INITIAL_DELAY_SECONDS = 0.8
+TTS_SAFETY_MAX_RETRIES = 1
+TTS_SAFETY_RETRY_DELAY_SECONDS = 0.4
+TTS_SUPPORT_CODE_PATTERN = re.compile(r"Support codes?:\s*([0-9]+)", re.IGNORECASE)
 
 
 async def synthesize_speech(request: TtsSynthesizeRequest) -> TtsSynthesizeResponse:
@@ -83,10 +88,47 @@ async def synthesize_speech(request: TtsSynthesizeRequest) -> TtsSynthesizeRespo
 
 def _generate_tts_audio(text: str, voice_name: str, style_prompt: str) -> str:
     max_attempts = TTS_MAX_RETRIES + 1
+    safety_retry_count = 0
     for attempt in range(1, max_attempts + 1):
         try:
             return _request_tts_audio(text=text, voice_name=voice_name, style_prompt=style_prompt)
         except Exception as exc:
+            if _is_tts_safety_exception(exc):
+                support_code = _extract_tts_support_code(exc)
+                if safety_retry_count < TTS_SAFETY_MAX_RETRIES:
+                    safety_retry_count += 1
+                    logger.warning(
+                        "Cloud TTS safety block detected. Retrying original input - attempt=%s safetyRetry=%s voice=%s supportCode=%s detail=%s",
+                        attempt,
+                        safety_retry_count,
+                        voice_name,
+                        support_code,
+                        str(exc),
+                    )
+                    time.sleep(TTS_SAFETY_RETRY_DELAY_SECONDS)
+                    continue
+
+                logger.warning(
+                    "Cloud TTS safety block persisted - attempts=%s safetyRetries=%s voice=%s supportCode=%s detail=%s",
+                    attempt,
+                    safety_retry_count,
+                    voice_name,
+                    support_code,
+                    str(exc),
+                )
+                raise TTSProviderException(
+                    message="TTS 제공자가 입력 내용을 처리할 수 없어 음성 생성에 실패했습니다.",
+                    data={
+                        "detail": str(exc),
+                        "provider_status": TTS_SAFETY_BLOCK_STATUS,
+                        "retryable": False,
+                        "safety_blocked": True,
+                        "support_code": support_code,
+                        "attempts": attempt,
+                        "safety_retries": safety_retry_count,
+                    },
+                ) from exc
+
             if not _is_retryable_tts_exception(exc):
                 raise
             if attempt >= max_attempts:
@@ -154,6 +196,25 @@ def _is_retryable_tts_exception(exc: Exception) -> bool:
 
     message = str(exc).lower()
     return "429" in message or "resource exhausted" in message
+
+
+def _is_tts_safety_exception(exc: Exception) -> bool:
+    if not isinstance(exc, google_exceptions.InvalidArgument):
+        return False
+
+    message = str(exc).lower()
+    return (
+        "usage guidelines" in message
+        or "violates vertex ai" in message
+        or "support codes" in message
+    )
+
+
+def _extract_tts_support_code(exc: Exception) -> str | None:
+    match = TTS_SUPPORT_CODE_PATTERN.search(str(exc))
+    if not match:
+        return None
+    return match.group(1)
 
 
 def _calculate_retry_delay_seconds(attempt: int) -> float:
