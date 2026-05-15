@@ -32,6 +32,7 @@ public class ChatAiHttpClient implements ChatAiClient {
     private static final String FINALIZE_SESSION_URI = "/api/v1/chats/{chatSessionId}/finalize";
     private static final String FILE_PART_NAME = "file";
     private static final String IS_INTERRUPTED_PART_NAME = "isInterrupted";
+    private static final String SMART_THINGS_PART_NAME = "smartThings";
     private static final String DEFAULT_FILE_NAME = "audio.wav";
     private static final String TTS_PROVIDER_ERROR_CODE = "TTS_PROVIDER_ERROR";
     private static final int RATE_LIMIT_STATUS_CODE = 429;
@@ -85,6 +86,9 @@ public class ChatAiHttpClient implements ChatAiClient {
                     .filename(resolveFileName(request.getFileName()))
                     .contentType(resolveContentType(request.getContentType()));
             multipartBodyBuilder.part(IS_INTERRUPTED_PART_NAME, isInterrupted);
+            if (request.getSmartThings() != null) {
+                multipartBodyBuilder.part(SMART_THINGS_PART_NAME, toJson(request.getSmartThings()));
+            }
 
             return aiWebClient.post()
                     .uri(PROCESS_MESSAGE_URI, chatSessionId)
@@ -147,6 +151,14 @@ public class ChatAiHttpClient implements ChatAiClient {
             return DEFAULT_CONTENT_TYPE;
         }
         return MediaType.parseMediaType(contentType);
+    }
+
+    private String toJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (Exception e) {
+            throw new BbaekkomException(ErrorCode.AI_CHAT_MESSAGE_PROCESSING_FAILED);
+        }
     }
 
     private BbaekkomException mapException(Throwable e, ErrorCode fallbackCode) {

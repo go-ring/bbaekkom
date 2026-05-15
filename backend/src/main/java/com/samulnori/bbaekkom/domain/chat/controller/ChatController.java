@@ -100,9 +100,16 @@ public class ChatController {
             @PathVariable("profile_id") @Positive Long profileId,
             @PathVariable("chat_session_id") String chatSessionId,
             @RequestParam("audio") MultipartFile audio,
-            @RequestParam("isInterrupted") Boolean isInterrupted) {
+            @RequestParam("isInterrupted") Boolean isInterrupted,
+            @RequestParam(name = "smartThingsAvailable", required = false) Boolean smartThingsAvailable) {
 
-        chatService.dispatchVoiceMessageToAi(currentUserId, profileId, chatSessionId, audio, isInterrupted);
+        chatService.dispatchVoiceMessageToAi(
+                currentUserId,
+                profileId,
+                chatSessionId,
+                audio,
+                isInterrupted,
+                smartThingsAvailable);
 
         return ResponseEntity
                 .status(HttpStatus.ACCEPTED)

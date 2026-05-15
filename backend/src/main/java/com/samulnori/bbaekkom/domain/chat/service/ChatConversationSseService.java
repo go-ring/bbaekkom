@@ -6,12 +6,15 @@ import com.samulnori.bbaekkom.common.exception.ErrorCode;
 import com.samulnori.bbaekkom.common.util.SqidsUtils;
 import com.samulnori.bbaekkom.domain.chat.client.dto.response.ChatAiAssistantMessageResponse;
 import com.samulnori.bbaekkom.domain.chat.client.dto.response.ChatAiMessageResponse;
+import com.samulnori.bbaekkom.domain.chat.client.dto.response.ChatAiSmartThingsCommandResponse;
 import com.samulnori.bbaekkom.domain.chat.client.dto.response.ChatAiTtsResponse;
 import com.samulnori.bbaekkom.domain.chat.dto.response.ChatConversationErrorResponse;
 import com.samulnori.bbaekkom.domain.chat.dto.response.ChatConversationResponse;
 import com.samulnori.bbaekkom.domain.chat.dto.response.ChatConversationSystemExtraResponse;
+import com.samulnori.bbaekkom.domain.chat.dto.response.ChatConversationSmartThingsCommandResponse;
 import com.samulnori.bbaekkom.domain.chat.dto.response.ChatConversationTtsResponse;
 import com.samulnori.bbaekkom.domain.chat.service.result.ChatPersistedMessageResult;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -101,7 +104,21 @@ public class ChatConversationSseService {
                 .emotion(system.getEmotion())
                 .animation(system.getAnimation())
                 .tts(createTtsResponse(system.getTts()))
+                .smartThingsCommands(createSmartThingsCommands(system.getSmartThingsCommands()))
                 .build();
+    }
+
+    private List<ChatConversationSmartThingsCommandResponse> createSmartThingsCommands(
+            List<ChatAiSmartThingsCommandResponse> commands) {
+        if (commands == null || commands.isEmpty()) {
+            return List.of();
+        }
+        return commands.stream()
+                .map(command -> ChatConversationSmartThingsCommandResponse.builder()
+                        .timing(command.getTiming())
+                        .command(command.getCommand())
+                        .build())
+                .toList();
     }
 
     private ChatConversationTtsResponse createTtsResponse(ChatAiTtsResponse tts) {

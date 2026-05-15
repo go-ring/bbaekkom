@@ -67,10 +67,12 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/auth/login").permitAll()
                         .requestMatchers("/api/v1/auth/token/refresh").permitAll()
                         .requestMatchers("/ws/v1/**").permitAll()
+                        .requestMatchers("/api/v1/smartthings/callback").permitAll()
                         // 로그아웃은 유효한 Access Token 필요
                         .requestMatchers("/api/v1/auth/logout").authenticated()
                         // 회원(User) API
                         .requestMatchers("/api/v1/users/**").authenticated()
+                        .requestMatchers("/api/v1/smartthings/**").authenticated()
                         // 보고서(Report) API
                         .requestMatchers("/api/v1/profiles/*/reports/**").authenticated()
                         .requestMatchers("/api/v1/reports/**").authenticated()

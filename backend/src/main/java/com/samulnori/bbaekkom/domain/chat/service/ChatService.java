@@ -13,6 +13,7 @@ import com.samulnori.bbaekkom.domain.chat.client.ChatAiClient;
 import com.samulnori.bbaekkom.domain.chat.client.dto.request.ChatAiFinalizeRequest;
 import com.samulnori.bbaekkom.domain.chat.client.dto.request.ChatAiMessageRequest;
 import com.samulnori.bbaekkom.domain.chat.client.dto.request.ChatAiSessionInitRequest;
+import com.samulnori.bbaekkom.domain.chat.client.dto.request.ChatAiSmartThingsContextRequest;
 import com.samulnori.bbaekkom.domain.chat.client.dto.response.ChatAiFinalizeResponse;
 import com.samulnori.bbaekkom.domain.chat.dto.request.ChatCreateRequest;
 import com.samulnori.bbaekkom.domain.chat.dto.response.ChatCreateResponse;
@@ -21,15 +22,17 @@ import com.samulnori.bbaekkom.domain.chat.dto.response.ChatMessageListResponse;
 import com.samulnori.bbaekkom.domain.chat.dto.response.ChatMessageResponse;
 import com.samulnori.bbaekkom.domain.chat.dto.response.ChatRecentTimerResponse;
 import com.samulnori.bbaekkom.domain.chat.dto.response.ChatReportDetailResponse;
+import com.samulnori.bbaekkom.domain.chat.dto.response.ChatSmartThingsReadinessResponse;
 import com.samulnori.bbaekkom.domain.chat.entity.ChatMessage;
 import com.samulnori.bbaekkom.domain.chat.entity.ChatSession;
-import com.samulnori.bbaekkom.domain.chat.preview.ChatPreviewWebSocketHandler;
 import com.samulnori.bbaekkom.domain.chat.repository.ChatMessageRepository;
 import com.samulnori.bbaekkom.domain.chat.repository.ChatSessionRepository;
 import com.samulnori.bbaekkom.domain.profile.entity.Profile;
 import com.samulnori.bbaekkom.domain.report.entity.Report;
 import com.samulnori.bbaekkom.domain.report.entity.ReportDevelopmentLevel;
 import com.samulnori.bbaekkom.domain.report.repository.ReportDevelopmentLevelRepository;
+import com.samulnori.bbaekkom.domain.smartthings.service.SmartThingsSettingService;
+import com.samulnori.bbaekkom.domain.smartthings.service.SmartThingsService;
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -74,15 +77,15 @@ public class ChatService {
             "audio/x-m4a",
             "audio/3gpp",
             "audio/3gpp2",
-            "audio/amr"
-    );
+            "audio/amr");
 
     private final ChatSessionRepository chatSessionRepository;
     private final ChatMessageRepository chatMessageRepository;
     private final ChatSseService chatSseService;
-    private final ChatPreviewWebSocketHandler chatPreviewWebSocketHandler;
     private final ChatAiMessageProcessor chatAiMessageProcessor;
     private final ChatAiClient chatAiClient;
+    private final SmartThingsService smartThingsService;
+    private final SmartThingsSettingService smartThingsSettingService;
     private final HiddenPromptRepository hiddenPromptRepository;
     private final ReportDevelopmentLevelRepository reportDevelopmentLevelRepository;
     private final SqidsUtils sqidsUtils;
@@ -102,11 +105,10 @@ public class ChatService {
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ChatCreateResponse createChatSession(Long userId, Long profileId, ChatCreateRequest request) {
-        CreatedChatSession createdSession = executeWriteTransaction(() ->
-                createChatSessionAfterClosingActiveSessions(userId, profileId, request));
+        CreatedChatSession createdSession = executeWriteTransaction(
+                () -> createChatSessionAfterClosingActiveSessions(userId, profileId, request));
 
         createdSession.closedSessions().forEach(closedSession -> {
-            chatPreviewWebSocketHandler.closeSession(closedSession.chatSessionId());
             chatSseService.completeSession(closedSession.chatSessionId());
             updateConversationSummaryIfPossible(closedSession);
         });
@@ -115,6 +117,7 @@ public class ChatService {
         return ChatCreateResponse.builder()
                 .chatSessionId(sqidsUtils.encode(createdSession.chatSessionId()))
                 .character(createdSession.characterResource())
+                .smartThings(createSmartThingsReadiness(userId))
                 .build();
     }
 
@@ -131,8 +134,8 @@ public class ChatService {
         List<ClosedChatSession> closedSessions = closeActiveSessionsByProfile(profileId);
         ChatSession chatSession = ChatSession.create(character, request.getRequestedTimerMinutes());
         ChatSession savedSession = chatSessionRepository.save(chatSession);
-        CharacterRenderResourceResponse characterResource =
-                characterRenderResourceService.getRenderResource(savedSession.getCharacter());
+        CharacterRenderResourceResponse characterResource = characterRenderResourceService
+                .getRenderResource(savedSession.getCharacter());
 
         return new CreatedChatSession(
                 savedSession.getId(),
@@ -293,12 +296,12 @@ public class ChatService {
             Long profileId,
             String encodedSessionId,
             MultipartFile audio,
-            Boolean isInterrupted) {
+            Boolean isInterrupted,
+            Boolean smartThingsAvailable) {
 
-        ChatSessionCheckResult sessionCheckResult = executeWriteTransaction(() ->
-                checkActiveSessionAndCloseIfTimerExpired(userId, profileId, encodedSessionId));
+        ChatSessionCheckResult sessionCheckResult = executeWriteTransaction(
+                () -> checkActiveSessionAndCloseIfTimerExpired(userId, profileId, encodedSessionId));
         if (sessionCheckResult.isClosedByTimer()) {
-            chatPreviewWebSocketHandler.closeSession(sessionCheckResult.chatSessionId());
             chatSseService.completeSession(sessionCheckResult.chatSessionId());
             updateConversationSummaryIfPossible(sessionCheckResult.closedSession());
             log.info(
@@ -314,7 +317,7 @@ public class ChatService {
             throw new BbaekkomException(ErrorCode.INVALID_INPUT_VALUE);
         }
 
-        ChatAiMessageRequest aiMessageRequest = createAiMessageRequest(audio);
+        ChatAiMessageRequest aiMessageRequest = createAiMessageRequest(userId, audio, smartThingsAvailable);
 
         chatAiMessageProcessor.process(sessionCheckResult.chatSessionId(), aiMessageRequest, isInterrupted)
                 .subscribe();
@@ -329,10 +332,9 @@ public class ChatService {
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ChatEndResponse endChatSession(Long userId, Long profileId, String encodedSessionId) {
-        ClosedChatSession closedSession = executeWriteTransaction(() ->
-                closeActiveSession(userId, profileId, encodedSessionId));
+        ClosedChatSession closedSession = executeWriteTransaction(
+                () -> closeActiveSession(userId, profileId, encodedSessionId));
 
-        chatPreviewWebSocketHandler.closeSession(closedSession.chatSessionId());
         chatSseService.completeSession(closedSession.chatSessionId());
         updateConversationSummaryIfPossible(closedSession);
 
@@ -381,12 +383,6 @@ public class ChatService {
                     closedSession.chatSessionId(),
                     closedSession.finalizeRequest());
             String conversationSummary = resolveConversationSummary(closedSession.chatSessionId(), finalizeResponse);
-            if (conversationSummary == null) {
-                log.warn(
-                        "Chat session summary skipped - chatSessionId: {}, reason: empty AI finalize summary",
-                        closedSession.chatSessionId());
-                return;
-            }
             executeWriteTransaction(() -> {
                 ChatSession chatSession = findChatSession(closedSession.chatSessionId());
                 chatSession.updateConversationSummary(conversationSummary);
@@ -406,7 +402,7 @@ public class ChatService {
     private String resolveConversationSummary(Long chatSessionId, ChatAiFinalizeResponse response) {
         if (response == null || response.getConversationSummary() == null
                 || response.getConversationSummary().isBlank()) {
-            return null;
+            throw new BbaekkomException(ErrorCode.AI_SERVER_RESPONSE_ERROR);
         }
         if (!chatSessionId.equals(response.getChatSessionId())) {
             throw new BbaekkomException(ErrorCode.AI_SERVER_RESPONSE_ERROR);
@@ -441,16 +437,62 @@ public class ChatService {
         }
     }
 
-    private ChatAiMessageRequest createAiMessageRequest(MultipartFile audio) {
+    private ChatAiMessageRequest createAiMessageRequest(Long userId, MultipartFile audio,
+            Boolean smartThingsAvailable) {
         try {
             return ChatAiMessageRequest.builder()
                     .fileContent(audio.getBytes())
                     .fileName(resolveFileName(audio.getOriginalFilename()))
                     .contentType(normalizeContentType(audio.getContentType()))
+                    .smartThings(createSmartThingsContext(userId, smartThingsAvailable))
                     .build();
         } catch (IOException e) {
             throw new BbaekkomException(ErrorCode.CHAT_AUDIO_FILE_READ_FAILED);
         }
+    }
+
+    private ChatAiSmartThingsContextRequest createSmartThingsContext(Long userId, Boolean smartThingsAvailable) {
+        boolean devLightOption = smartThingsSettingService.isDevLightOptionEnabled();
+        boolean connected = smartThingsService.isConnected(userId);
+        boolean hasDefaultLight = smartThingsService.hasDefaultLight(userId);
+
+        boolean commandAvailable = (connected && hasDefaultLight);
+        if (smartThingsAvailable != null && !devLightOption) {
+            commandAvailable = smartThingsAvailable;
+        } else if (devLightOption && (connected && hasDefaultLight)) {
+            commandAvailable = true;
+        }
+
+        List<ChatAiSmartThingsContextRequest.Device> devices = List.of();
+        if (connected && hasDefaultLight) {
+            devices = smartThingsService.getDevices(userId).stream()
+                    .filter(d -> Boolean.TRUE.equals(d.getIsDefault()))
+                    .map(d -> ChatAiSmartThingsContextRequest.Device.builder()
+                            .deviceId(d.getId())
+                            .label(d.getLabel())
+                            .roomName(d.getRoomName())
+                            .deviceType(d.getDeviceType())
+                            .isDefault(d.getIsDefault())
+                            .build())
+                    .toList();
+        }
+
+        return ChatAiSmartThingsContextRequest.builder()
+                .available(commandAvailable)
+                .devLightOption(devLightOption)
+                .devices(devices)
+                .build();
+    }
+
+    private ChatSmartThingsReadinessResponse createSmartThingsReadiness(Long userId) {
+        boolean connected = smartThingsService.isConnected(userId);
+        boolean defaultLightConfigured = smartThingsService.hasDefaultLight(userId);
+
+        return ChatSmartThingsReadinessResponse.builder()
+                .connected(connected)
+                .defaultLightConfigured(defaultLightConfigured)
+                .commandAvailable(connected && defaultLightConfigured)
+                .build();
     }
 
     private void validateAudioFile(MultipartFile audio) {

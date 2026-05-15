@@ -4,6 +4,7 @@ import com.samulnori.bbaekkom.common.enums.SenderType;
 import com.samulnori.bbaekkom.domain.chat.client.dto.response.ChatAiAssistantMessageResponse;
 import com.samulnori.bbaekkom.domain.chat.entity.ChatMessage;
 import java.time.LocalDateTime;
+import java.util.List;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -21,6 +22,7 @@ public class ChatConversationSystemResponse {
     private final String emotion;
     private final String animation;
     private final ChatConversationTtsResponse tts;
+    private final List<ChatConversationSmartThingsCommandResponse> smartThingsCommands;
 
     public static ChatConversationSystemResponse from(
             ChatMessage systemMessage,
@@ -37,6 +39,7 @@ public class ChatConversationSystemResponse {
                 .emotion(systemExtra.getEmotion())
                 .animation(systemExtra.getAnimation())
                 .tts(systemExtra.getTts())
+                .smartThingsCommands(systemExtra.getSmartThingsCommands())
                 .build();
     }
 
@@ -55,6 +58,7 @@ public class ChatConversationSystemResponse {
                 .emotion(systemExtra.getEmotion())
                 .animation(systemExtra.getAnimation())
                 .tts(systemExtra.getTts())
+                .smartThingsCommands(systemExtra.getSmartThingsCommands())
                 .build();
     }
 }

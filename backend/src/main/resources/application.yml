@@ -88,3 +88,15 @@ report:
 character:
   creation:
     daily-limit: ${CHARACTER_CREATION_DAILY_LIMIT:3}
+
+smartthings:
+  api-base-url: ${SMARTTHINGS_API_BASE_URL:https://api.smartthings.com}
+  auth-base-url: ${SMARTTHINGS_AUTH_BASE_URL:https://api.smartthings.com/oauth/authorize}
+  token-url: ${SMARTTHINGS_TOKEN_URL:https://api.smartthings.com/oauth/token}
+  client-id: ${SMARTTHINGS_CLIENT_ID:}
+  client-secret: ${SMARTTHINGS_CLIENT_SECRET:}
+  redirect-uri: ${SMARTTHINGS_REDIRECT_URI:}
+  app-redirect-uri: ${SMARTTHINGS_APP_REDIRECT_URI:}
+  token-secret: ${SMARTTHINGS_TOKEN_SECRET:}
+  connect-timeout-ms: ${SMARTTHINGS_CONNECT_TIMEOUT_MS:3000}
+  response-timeout-ms: ${SMARTTHINGS_RESPONSE_TIMEOUT_MS:10000}
