@@ -1,7 +1,6 @@
 import logging
 import time
 from dataclasses import dataclass
-from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 
@@ -15,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 _model_lock = Lock()
 _inference_lock = Lock()
+_birefnet_model = None
 
 
 @dataclass(frozen=True)
@@ -86,12 +86,19 @@ def _predict_foreground_mask(image: Image.Image) -> Image.Image:
     return _postprocess_mask(mask)
 
 
-@lru_cache(maxsize=1)
 def _load_birefnet():
+    global _birefnet_model
+
+    if _birefnet_model is not None:
+        return _birefnet_model
+
     import torch
     from transformers import AutoModelForImageSegmentation
 
     with _model_lock:
+        if _birefnet_model is not None:
+            return _birefnet_model
+
         started_at = time.perf_counter()
         device_name = settings.vision_generator_birefnet_device.strip()
         if not device_name:
@@ -117,7 +124,8 @@ def _load_birefnet():
             device,
             int((time.perf_counter() - started_at) * 1000),
         )
-        return model, device
+        _birefnet_model = (model, device)
+        return _birefnet_model
 
 
 def _postprocess_mask(mask: Image.Image) -> Image.Image:

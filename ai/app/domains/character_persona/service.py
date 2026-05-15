@@ -42,6 +42,9 @@ LLM_IMAGE_JPEG_QUALITY = 85
 MAX_GMS_RESPONSE_BYTES = 2 * 1024 * 1024
 GMS_REQUEST_TIMEOUT_SECONDS = 90.0
 CHARACTER_PERSONA_MODEL = "gemini-2.5-pro"
+GMS_RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+GMS_MAX_ATTEMPTS = 2
+GMS_RETRY_DELAY_SECONDS = 3
 JSON_CODE_BLOCK_PATTERN = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
 GENERIC_OBJECT_NAMES = {"object", "객체", "사물", "물건"}
 OBJECT_NAME_NOISE_WORDS = {
@@ -354,19 +357,35 @@ async def _post_to_gms(payload: dict[str, Any]) -> dict[str, Any]:
         bool(payload.get("contents")),
     )
 
-    queue_wait_started_at = asyncio.get_running_loop().time()
-    async with CHARACTER_PERSONA_SEMAPHORE:
-        queue_wait_ms = int((asyncio.get_running_loop().time() - queue_wait_started_at) * 1000)
-        request_started_at = asyncio.get_running_loop().time()
-        logger.info(
-            "Character persona concurrency acquired - queueWaitMs=%s",
-            queue_wait_ms,
-        )
-        body_text = await run_external_api(_send_gms_request, body)
-        logger.info(
-            "Character persona external call completed - elapsedMs=%s",
-            int((asyncio.get_running_loop().time() - request_started_at) * 1000),
-        )
+    for attempt in range(1, GMS_MAX_ATTEMPTS + 1):
+        try:
+            queue_wait_started_at = asyncio.get_running_loop().time()
+            async with CHARACTER_PERSONA_SEMAPHORE:
+                queue_wait_ms = int((asyncio.get_running_loop().time() - queue_wait_started_at) * 1000)
+                request_started_at = asyncio.get_running_loop().time()
+                logger.info(
+                    "Character persona concurrency acquired - queueWaitMs=%s",
+                    queue_wait_ms,
+                )
+                body_text = await run_external_api(_send_gms_request, body)
+                logger.info(
+                    "Character persona external call completed - elapsedMs=%s",
+                    int((asyncio.get_running_loop().time() - request_started_at) * 1000),
+                )
+            break
+        except LLMException as error:
+            status_code = (error.data or {}).get("status_code")
+            if attempt >= GMS_MAX_ATTEMPTS or status_code not in GMS_RETRYABLE_STATUS_CODES:
+                raise
+
+            logger.warning(
+                "Retrying character persona GMS request after transient error. attempt=%s/%s status=%s delay=%ss",
+                attempt,
+                GMS_MAX_ATTEMPTS,
+                status_code,
+                GMS_RETRY_DELAY_SECONDS,
+            )
+            await asyncio.sleep(GMS_RETRY_DELAY_SECONDS)
 
     try:
         return json.loads(body_text)
