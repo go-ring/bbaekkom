@@ -98,6 +98,11 @@ public class ChatAiMessageProcessor {
     }
 
     private void persistAndLogSuccess(Long chatSessionId, Boolean isInterrupted, ChatAiMessageResponse response) {
+        if (!response.shouldPersist()) {
+            deliverTransientResponse(chatSessionId, response);
+            return;
+        }
+
         ChatPersistedMessageResult persistedMessages = transactionTemplate.execute(
                 status -> saveAiProcessedMessages(chatSessionId, isInterrupted, response));
 
@@ -116,6 +121,40 @@ public class ChatAiMessageProcessor {
                 isInterrupted,
                 hasText(response.getUser() == null ? null : response.getUser().getText()),
                 hasText(response.getResponse() == null ? null : response.getResponse().getText()));
+    }
+
+    private void deliverTransientResponse(Long chatSessionId, ChatAiMessageResponse response) {
+        validateAssistantText(extractAssistantText(response));
+
+        Boolean shouldDeliver = transactionTemplate.execute(status -> validateActiveSessionForDelivery(chatSessionId));
+        if (!Boolean.TRUE.equals(shouldDeliver)) {
+            chatSseService.completeSession(chatSessionId);
+            updateConversationSummaryIfMissing(chatSessionId);
+            log.info("AI transient message ignored because chat session is closed - chatSessionId: {}", chatSessionId);
+            return;
+        }
+
+        chatConversationSseService.sendTransient(chatSessionId, response);
+        log.info(
+                "AI transient message delivered - chatSessionId: {}, aiTextExists: {}",
+                chatSessionId,
+                hasText(response.getResponse() == null ? null : response.getResponse().getText()));
+    }
+
+    private boolean validateActiveSessionForDelivery(Long chatSessionId) {
+        ChatSession chatSession = chatSessionRepository.findById(chatSessionId)
+                .orElseThrow(() -> new BbaekkomException(ErrorCode.CHAT_SESSION_NOT_FOUND));
+        if (!chatSession.getIsActive()) {
+            return false;
+        }
+        if (chatSession.isTimerExpired(LocalDateTime.now())) {
+            chatSession.closeAtTimerExpiration();
+            chatSession.getCharacter().updateLastChatInfo(
+                    chatSession.getEndedAt(),
+                    chatSession.getRequestedTimerMinutes());
+            return false;
+        }
+        return true;
     }
 
     private boolean hasText(String value) {
@@ -147,7 +186,14 @@ public class ChatAiMessageProcessor {
     }
 
     private void validateMessageTexts(String userText, String assistantText) {
-        if (isBlank(userText) || isBlank(assistantText)) {
+        if (isBlank(userText)) {
+            throw new BbaekkomException(ErrorCode.AI_SERVER_RESPONSE_ERROR);
+        }
+        validateAssistantText(assistantText);
+    }
+
+    private void validateAssistantText(String assistantText) {
+        if (isBlank(assistantText)) {
             throw new BbaekkomException(ErrorCode.AI_SERVER_RESPONSE_ERROR);
         }
     }

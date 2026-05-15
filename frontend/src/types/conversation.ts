@@ -40,6 +40,24 @@ export type ChatConversationCompletedEvent = {
   };
 };
 
+export type ChatConversationTransientEvent = {
+  type: 'AI_MESSAGE_TRANSIENT';
+  chatSessionId: string;
+  user: null;
+  system: {
+    messageId: null;
+    senderType: 'SYSTEM' | string;
+    content: string;
+    isInterrupted: boolean | null;
+    createdAt: string;
+    displayText: string;
+    ttsText: string;
+    emotion: string;
+    animation: string;
+    tts: ChatConversationTts | null;
+  };
+};
+
 export type ChatConversationFailedEvent = {
   type: 'AI_MESSAGE_FAILED';
   chatSessionId: string;
@@ -49,6 +67,7 @@ export type ChatConversationFailedEvent = {
 
 export type ChatConversationEvent =
   | ChatConversationCompletedEvent
+  | ChatConversationTransientEvent
   | ChatConversationFailedEvent;
 
 export type ConversationConnectionStatus =

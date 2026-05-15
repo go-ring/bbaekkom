@@ -12,7 +12,12 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ChatAiMessageResponse {
 
+    private Boolean persist;
     private ChatAiUserMessageResponse user;
     private ChatAiAssistantMessageResponse response;
     private ChatAiMessageMetricsResponse metrics;
+
+    public boolean shouldPersist() {
+        return persist == null || persist;
+    }
 }

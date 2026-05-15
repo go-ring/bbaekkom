@@ -1,6 +1,7 @@
 package com.samulnori.bbaekkom.domain.chat.client.dto.response;
 
 import com.fasterxml.jackson.annotation.JsonAutoDetect;
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AccessLevel;
@@ -15,9 +16,11 @@ public class ChatAiAssistantMessageResponse {
 
     private String text;
 
+    @JsonAlias("displayText")
     @JsonProperty("display_text")
     private String displayText;
 
+    @JsonAlias("ttsText")
     @JsonProperty("tts_text")
     private String ttsText;
 

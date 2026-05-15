@@ -48,6 +48,25 @@ public class ChatConversationSseService {
         }
     }
 
+    public void sendTransient(Long chatSessionId, ChatAiMessageResponse response) {
+        try {
+            String encodedSessionId = sqidsUtils.encode(chatSessionId);
+            ChatConversationResponse conversationResponse = ChatConversationResponse.transientFrom(
+                    encodedSessionId,
+                    response.getResponse(),
+                    createSystemExtra(response));
+            chatSseService.sendToClient(chatSessionId, ChatSseEventType.CONVERSATION, conversationResponse);
+        } catch (BbaekkomException e) {
+            log.warn(
+                    "SSE transient conversation event delivery failed - chatSessionId: {}, errorCode: {}, message: {}",
+                    chatSessionId,
+                    e.getErrorCode().name(),
+                    e.getMessage());
+        } catch (RuntimeException e) {
+            log.warn("Unexpected SSE transient conversation event delivery error - chatSessionId: {}", chatSessionId, e);
+        }
+    }
+
     public void sendFailed(Long chatSessionId, Throwable cause) {
         try {
             ErrorCode errorCode = resolveErrorCode(cause);
