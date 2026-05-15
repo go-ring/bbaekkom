@@ -78,9 +78,9 @@ class DefaultWeeklyReportCreateServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
         when(emotionRepository.findAllByEmotionNameIn(anyCollection()))
                 .thenReturn(List.of(
-                        emotion("HAPPINESS"),
                         emotion("CURIOSITY"),
-                        emotion("PRIDE")));
+                        emotion("CONFUSION"),
+                        emotion("CALMNESS")));
 
         defaultWeeklyReportCreateService.createInitialWeeklyReport(mondayProfile);
 
