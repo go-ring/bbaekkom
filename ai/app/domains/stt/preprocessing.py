@@ -3,6 +3,7 @@ import logging
 import math
 import os
 import tempfile
+import threading
 import wave
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -12,6 +13,7 @@ from app.core.exceptions import STTModelException, STTValidationException
 logger = logging.getLogger(__name__)
 
 _silero_vad_model: Any | None = None
+_silero_vad_lock = threading.RLock()
 
 TARGET_SAMPLE_RATE = 16_000
 TARGET_SAMPLE_WIDTH = 2
@@ -266,23 +268,27 @@ def _get_silero_vad_model() -> Any:
     if _silero_vad_model is not None:
         return _silero_vad_model
 
-    try:
-        from silero_vad import load_silero_vad
-    except Exception as exc:
-        logger.exception("silero-vad 패키지 import에 실패했습니다.")
-        raise STTModelException(
-            message="Silero VAD 패키지가 설치되어 있지 않거나 import할 수 없습니다.",
-            data={"detail": str(exc), "install": "pip install silero-vad"},
-        ) from exc
+    with _silero_vad_lock:
+        if _silero_vad_model is not None:
+            return _silero_vad_model
 
-    try:
-        _silero_vad_model = load_silero_vad()
-    except Exception as exc:
-        logger.exception("Silero VAD 모델 로드에 실패했습니다.")
-        raise STTModelException(
-            message="Silero VAD 모델 로드에 실패했습니다.",
-            data={"detail": str(exc)},
-        ) from exc
+        try:
+            from silero_vad import load_silero_vad
+        except Exception as exc:
+            logger.exception("silero-vad 패키지 import에 실패했습니다.")
+            raise STTModelException(
+                message="Silero VAD 패키지가 설치되어 있지 않거나 import할 수 없습니다.",
+                data={"detail": str(exc), "install": "pip install silero-vad"},
+            ) from exc
+
+        try:
+            _silero_vad_model = load_silero_vad()
+        except Exception as exc:
+            logger.exception("Silero VAD 모델 로드에 실패했습니다.")
+            raise STTModelException(
+                message="Silero VAD 모델 로드에 실패했습니다.",
+                data={"detail": str(exc)},
+            ) from exc
 
     return _silero_vad_model
 
@@ -309,15 +315,21 @@ def _get_silero_speech_timestamps(pcm: bytes, sample_rate: int) -> list[dict[str
     float_audio = int16_audio.to(torch.float32) / 32768.0
 
     try:
-        timestamps = get_speech_timestamps(
-            float_audio,
-            _get_silero_vad_model(),
-            threshold=SILERO_VAD_THRESHOLD,
-            sampling_rate=sample_rate,
-            min_speech_duration_ms=SILERO_MIN_SPEECH_DURATION_MS,
-            min_silence_duration_ms=SILERO_MIN_SILENCE_DURATION_MS,
-            speech_pad_ms=VAD_PADDING_MS,
-        )
+        with _silero_vad_lock:
+            model = _get_silero_vad_model()
+            _reset_silero_vad_state(model)
+            try:
+                timestamps = get_speech_timestamps(
+                    float_audio,
+                    model,
+                    threshold=SILERO_VAD_THRESHOLD,
+                    sampling_rate=sample_rate,
+                    min_speech_duration_ms=SILERO_MIN_SPEECH_DURATION_MS,
+                    min_silence_duration_ms=SILERO_MIN_SILENCE_DURATION_MS,
+                    speech_pad_ms=VAD_PADDING_MS,
+                )
+            finally:
+                _reset_silero_vad_state(model)
     except Exception as exc:
         logger.exception("Silero VAD 추론에 실패했습니다.")
         raise STTModelException(
@@ -329,6 +341,12 @@ def _get_silero_speech_timestamps(pcm: bytes, sample_rate: int) -> list[dict[str
         {"start": int(timestamp["start"]), "end": int(timestamp["end"])}
         for timestamp in timestamps
     ]
+
+
+def _reset_silero_vad_state(model: Any) -> None:
+    reset_states = getattr(model, "reset_states", None)
+    if callable(reset_states):
+        reset_states()
 
 
 def _calculate_silero_silence_ratio(
