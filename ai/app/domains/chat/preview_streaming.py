@@ -18,7 +18,7 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 AUDIO_QUEUE_TIMEOUT_SECONDS = 0.5
-PREVIEW_AUDIO_IDLE_END_SECONDS = 2.0
+PREVIEW_AUDIO_IDLE_END_SECONDS = 3.0
 PREVIEW_AUDIO_QUEUE_MAX_CHUNKS = 256
 MAX_PREVIEW_AUDIO_CHUNK_BYTES = 64 * 1024
 GOOGLE_PROVIDER = "google-cloud-speech"

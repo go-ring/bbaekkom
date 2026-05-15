@@ -117,7 +117,7 @@ const FRAME_LENGTH = 1024;
 const VOICE_THRESHOLD_DB = -40;
 const NOISE_FLOOR_MARGIN_DB = 10;
 const PRE_ROLL_DURATION_MS = 500;
-const SILENCE_DURATION_MS = 1900;
+const SILENCE_DURATION_MS = 2500;
 const SILENCE_KEEP_DURATION_MS = 450;
 const MAX_UTTERANCE_DURATION_MS = 15000;
 const STARTUP_DISCARD_DURATION_MS = 200;
@@ -288,34 +288,37 @@ export function useVADRecorder(): VADRecorderState {
     }
   }, [clearTtsRouteSettleTimer]);
 
-  const stopMonitoring = useCallback(async (options?: StopMonitoringOptions) => {
-    if (isStoppingRecorderRef.current) {
-      return;
-    }
-
-    clearTtsRouteSettleTimer();
-    startGenerationRef.current += 1;
-    isStoppingRecorderRef.current = true;
-    isMonitoringRef.current = false;
-
-    try {
-      await NativeVadRecorder?.stop({
-        commitPendingSpeech: options?.commitPendingSpeech ?? true,
-      });
-    } catch (stopError) {
-      if (isMountedRef.current) {
-        setError(getErrorMessage(stopError));
+  const stopMonitoring = useCallback(
+    async (options?: StopMonitoringOptions) => {
+      if (isStoppingRecorderRef.current) {
+        return;
       }
-    } finally {
-      isStoppingRecorderRef.current = false;
-      if (isMountedRef.current) {
-        setIsMonitoring(false);
-        setIsRecording(false);
-        setIsSpeechActive(false);
-        setSpeechSampleCount(0);
+
+      clearTtsRouteSettleTimer();
+      startGenerationRef.current += 1;
+      isStoppingRecorderRef.current = true;
+      isMonitoringRef.current = false;
+
+      try {
+        await NativeVadRecorder?.stop({
+          commitPendingSpeech: options?.commitPendingSpeech ?? true,
+        });
+      } catch (stopError) {
+        if (isMountedRef.current) {
+          setError(getErrorMessage(stopError));
+        }
+      } finally {
+        isStoppingRecorderRef.current = false;
+        if (isMountedRef.current) {
+          setIsMonitoring(false);
+          setIsRecording(false);
+          setIsSpeechActive(false);
+          setSpeechSampleCount(0);
+        }
       }
-    }
-  }, [clearTtsRouteSettleTimer]);
+    },
+    [clearTtsRouteSettleTimer],
+  );
 
   const getLastUtteranceSamples = useCallback(() => {
     return [];
@@ -367,7 +370,9 @@ export function useVADRecorder(): VADRecorderState {
           }
 
           isMonitoringRef.current = event.state !== 'stopped';
-          setIsRecording(event.state === 'recording' || event.state === 'speech');
+          setIsRecording(
+            event.state === 'recording' || event.state === 'speech',
+          );
           setIsMonitoring(event.state !== 'stopped');
           setIsSpeechActive(event.state === 'speech');
           if (typeof event.db === 'number') {
@@ -446,7 +451,9 @@ export function useVADRecorder(): VADRecorderState {
       isMountedRef.current = false;
       isMonitoringRef.current = false;
       clearTtsRouteSettleTimer();
-      NativeVadRecorder?.stop({ commitPendingSpeech: false }).catch(() => undefined);
+      NativeVadRecorder?.stop({ commitPendingSpeech: false }).catch(
+        () => undefined,
+      );
     };
   }, [clearTtsRouteSettleTimer]);
 

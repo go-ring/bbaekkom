@@ -673,7 +673,7 @@ class NativeVadRecorderModule(
     private const val NOISE_FLOOR_RISE_ALPHA = 0.02
     private const val NOISE_FLOOR_FALL_ALPHA = 0.12
     private const val PRE_ROLL_MS = 500
-    private const val SILENCE_MS = 1900
+    private const val SILENCE_MS = 2500
     private const val SILENCE_KEEP_MS = 450
     private const val STARTUP_DISCARD_MS = 200
     private const val LEVEL_EVENT_INTERVAL_MS = 250
