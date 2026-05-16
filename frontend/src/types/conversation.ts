@@ -1,4 +1,8 @@
 import type { CharacterDetail } from './character';
+import type {
+  SmartThingsConversationCommand,
+  SmartThingsReadiness,
+} from './smartthings';
 
 export type ChatSseEventName = 'init' | 'conversation' | 'end';
 
@@ -37,6 +41,7 @@ export type ChatConversationCompletedEvent = {
     emotion: string;
     animation: string;
     tts: ChatConversationTts | null;
+    smartThingsCommands?: SmartThingsConversationCommand[];
   };
 };
 
@@ -55,6 +60,7 @@ export type ChatConversationTransientEvent = {
     emotion: string;
     animation: string;
     tts: ChatConversationTts | null;
+    smartThingsCommands?: SmartThingsConversationCommand[];
   };
 };
 
@@ -92,6 +98,7 @@ export type ConversationState = {
   requestedTimerMinutes: number | null;
   startedAt: number | null;
   currentEmotion: string | null;
+  smartThingsReadiness: SmartThingsReadiness | null;
   connectionStatus: ConversationConnectionStatus;
   messages: ConversationMessage[];
   errorMessage: string | null;
@@ -109,6 +116,7 @@ export type ConversationState = {
     character?: CharacterDetail | null,
     requestedTimerMinutes?: number | null,
     startedAt?: number | null,
+    smartThingsReadiness?: SmartThingsReadiness | null,
   ) => void;
   setConversationCharacter: (character: CharacterDetail | null) => void;
   setCurrentEmotion: (emotion: string | null) => void;
@@ -142,6 +150,7 @@ export type SendConversationMessageParams = {
   chatSessionId: string;
   audioUri: string;
   isInterrupted: boolean;
+  smartThingsAvailable?: boolean;
   accessToken?: string | null;
 };
 

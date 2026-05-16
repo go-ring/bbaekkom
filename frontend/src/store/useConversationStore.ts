@@ -8,6 +8,7 @@ export const useConversationStore = create<ConversationState>(set => ({
   requestedTimerMinutes: null,
   startedAt: null,
   currentEmotion: null,
+  smartThingsReadiness: null,
   connectionStatus: 'idle',
   messages: [],
   errorMessage: null,
@@ -29,6 +30,7 @@ export const useConversationStore = create<ConversationState>(set => ({
       requestedTimerMinutes: null,
       startedAt: null,
       currentEmotion: null,
+      smartThingsReadiness: null,
     }),
   resetConversation: () =>
     set({
@@ -38,6 +40,7 @@ export const useConversationStore = create<ConversationState>(set => ({
       requestedTimerMinutes: null,
       startedAt: null,
       currentEmotion: null,
+      smartThingsReadiness: null,
       connectionStatus: 'idle',
       messages: [],
       errorMessage: null,
@@ -49,6 +52,7 @@ export const useConversationStore = create<ConversationState>(set => ({
     character = null,
     requestedTimerMinutes = null,
     startedAt = Date.now(),
+    smartThingsReadiness = null,
   ) =>
     set({
       profileId,
@@ -57,6 +61,7 @@ export const useConversationStore = create<ConversationState>(set => ({
       requestedTimerMinutes,
       startedAt,
       currentEmotion: character?.defaultEmotion ?? null,
+      smartThingsReadiness,
       connectionStatus: 'idle',
       messages: [],
       errorMessage: null,

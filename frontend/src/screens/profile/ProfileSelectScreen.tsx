@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pressable, ScrollView, Text, View, Modal } from 'react-native';
+import { Pressable, ScrollView, Text, View, Modal, Alert } from 'react-native';
 import { useEffect, useMemo, useState } from 'react';
 import Animated, {
   Easing,
@@ -10,6 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { getProfiles } from '../../api/profile/getProfiles';
 import { selectProfile } from '../../api/profile/selectProfile';
+import { toggleDevLightOption } from '../../api/smartthings/toggleDevLightOption';
 import LeftArrowIcon from '../../assets/icons/arrow/leftArrowIcon.svg';
 import PlusButtonIcon from '../../assets/icons/profile/addProfile.svg';
 import Face1Icon from '../../assets/icons/profile/face1.svg';
@@ -38,6 +39,7 @@ export default function ProfileSelectScreen({
   const [profileToDelete, setProfileToDelete] = useState<ProfileSummary | null>(
     null,
   );
+  const [clickCount, setClickCount] = useState(0);
   const deleteProfileMutation = useDeleteProfile();
   const mascotTranslateY = useSharedValue(0);
 
@@ -96,6 +98,24 @@ export default function ProfileSelectScreen({
     transform: [{ translateY: mascotTranslateY.value }],
   }));
 
+  const handleMascotClick = async () => {
+    const nextCount = clickCount + 1;
+    if (nextCount >= 5) {
+      setClickCount(0);
+      try {
+        const isEnabled = await toggleDevLightOption();
+        Alert.alert(
+          '개발자 모드',
+          `조명 강제 제어 옵션이 ${isEnabled ? '활성화' : '비활성화'}되었습니다.`,
+        );
+      } catch (error) {
+        console.error('Failed to toggle dev light option:', error);
+      }
+    } else {
+      setClickCount(nextCount);
+    }
+  };
+
   const confirmDelete = () => {
     if (profileToDelete) {
       deleteProfileMutation.mutate(profileToDelete.profileId, {
@@ -131,12 +151,14 @@ export default function ProfileSelectScreen({
         </View>
 
         <View className="items-center">
-          <Animated.Image
-            source={require('../../assets/images/mascot/mascot-fire-wave.webp')}
-            className="mt-3 h-48 w-48"
-            resizeMode="contain"
-            style={mascotAnimatedStyle}
-          />
+          <Pressable onPress={handleMascotClick}>
+            <Animated.Image
+              source={require('../../assets/images/mascot/mascot-fire-wave.webp')}
+              className="mt-3 h-48 w-48"
+              resizeMode="contain"
+              style={mascotAnimatedStyle}
+            />
+          </Pressable>
         </View>
       </View>
 

@@ -12,6 +12,7 @@ export async function sendConversationMessage({
   chatSessionId,
   audioUri,
   isInterrupted,
+  smartThingsAvailable,
   accessToken,
 }: SendConversationMessageParams): Promise<void> {
   const formData = new FormData();
@@ -25,6 +26,7 @@ export async function sendConversationMessage({
     type: 'audio/wav',
   } as ReactNativeFormFile);
   formData.append('isInterrupted', String(isInterrupted));
+  formData.append('smartThingsAvailable', String(smartThingsAvailable === true));
 
   await api.post<ApiResponse<null>>(
     `/profiles/${profileId}/chats/${chatSessionId}/messages`,

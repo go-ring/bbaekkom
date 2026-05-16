@@ -38,6 +38,7 @@ import {
 } from '../../api/conversation/previewWebSocket';
 import { sendConversationMessage } from '../../api/conversation/sendConversationMessage';
 import { subscribeConversation } from '../../api/conversation/subscribeConversation';
+import { executeSmartThingsCommand } from '../../api/smartthings/executeSmartThingsCommand';
 import {
   playConversationTts,
   stopConversationTts,
@@ -74,6 +75,10 @@ import type {
   SubscribeConversationParams,
 } from '../../types/conversation';
 import type { ScreenName } from '../../types/navigation';
+import type {
+  SmartThingsCommandTiming,
+  SmartThingsConversationCommand,
+} from '../../types/smartthings';
 
 const HISTORY_PAGE_SIZE = 20;
 const MISSED_MESSAGES_PAGE_SIZE = 50;
@@ -196,6 +201,9 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
   );
   const startedAt = useConversationStore((state) => state.startedAt);
   const currentEmotion = useConversationStore((state) => state.currentEmotion);
+  const smartThingsReadiness = useConversationStore(
+    (state) => state.smartThingsReadiness,
+  );
   const connectionStatus = useConversationStore(
     (state) => state.connectionStatus,
   );
@@ -611,6 +619,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
         | ChatConversationCompletedEvent['system']
         | ChatConversationTransientEvent['system'],
     ) => {
+      const smartThingsCommands = system.smartThingsCommands ?? [];
       console.log('AI animation:', system.animation);
       setCurrentEmotion(system.emotion);
       if (isWaveAnimation(system.animation)) {
@@ -626,28 +635,41 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
       discardPendingSpeech();
       setIsCharacterSpeaking(true);
       setIsAwaitingAiResponse(false);
-      stopMonitoring({ commitPendingSpeech: false })
+      runSmartThingsCommands(smartThingsCommands, 'BEFORE_SPEECH', accessToken)
         .catch(() => undefined)
         .finally(() => {
-          discardPendingSpeech();
-          playConversationTts(system.tts)
-            .catch(() => {
-              showConversationErrorGuide();
-            })
+          stopMonitoring({ commitPendingSpeech: false })
+            .catch(() => undefined)
             .finally(() => {
               discardPendingSpeech();
-              setIsCharacterSpeaking(false);
-              if (
-                isVoiceMonitoringEnabledRef.current &&
-                !isEndingConversationRef.current &&
-                !isSendingVoiceRef.current
-              ) {
-                startMonitoring().catch(() => undefined);
-              }
+              playConversationTts(system.tts)
+                .catch(() => {
+                  showConversationErrorGuide();
+                })
+                .finally(() => {
+                  runSmartThingsCommands(
+                    smartThingsCommands,
+                    'AFTER_SPEECH',
+                    accessToken,
+                  )
+                    .catch(() => undefined)
+                    .finally(() => {
+                      discardPendingSpeech();
+                      setIsCharacterSpeaking(false);
+                      if (
+                        isVoiceMonitoringEnabledRef.current &&
+                        !isEndingConversationRef.current &&
+                        !isSendingVoiceRef.current
+                      ) {
+                        startMonitoring().catch(() => undefined);
+                      }
+                    });
+                });
             });
         });
     },
     [
+      accessToken,
       discardPendingSpeech,
       endPreviewSpeechIfNeeded,
       setCurrentEmotion,
@@ -893,6 +915,8 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
           chatSessionId: activeChatSessionId,
           audioUri: utteranceFilePath,
           isInterrupted: isAwaitingAiResponseRef.current,
+          smartThingsAvailable:
+            smartThingsReadiness?.commandAvailable === true,
           accessToken,
         });
         if (isEndingConversationRef.current) {
@@ -1072,6 +1096,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
     setCurrentEmotion,
     setErrorMessage,
     showConversationErrorGuide,
+    smartThingsReadiness?.commandAvailable,
     startMonitoring,
     stopMonitoring,
   ]);
@@ -2335,6 +2360,25 @@ function isHappyJumpAnimation(animation?: string | null) {
   }
 
   return animation.trim().toUpperCase() === 'HAPPYJUMP';
+}
+
+async function runSmartThingsCommands(
+  commands: SmartThingsConversationCommand[],
+  timing: SmartThingsCommandTiming,
+  accessToken?: string | null,
+) {
+  const targetCommands = commands.filter((command) => command.timing === timing);
+
+  for (const command of targetCommands) {
+    try {
+      await executeSmartThingsCommand({
+        accessToken,
+        request: command,
+      });
+    } catch (error) {
+      console.warn('SmartThings command failed:', error);
+    }
+  }
 }
 
 export default ConversationScreen;

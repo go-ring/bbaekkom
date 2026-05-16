@@ -259,6 +259,7 @@ function ConversationLoadingScreen({
           conversation.character,
           requestedTimerMinutes,
           Date.now(),
+          conversation.smartThings,
         );
         if (conversation.character) {
           setConversationCharacter(conversation.character);

@@ -8,6 +8,13 @@ import Animated, {
   Easing,
 } from 'react-native-reanimated';
 import type { ApiResponse } from '../../api/api';
+import { connectSmartThings } from '../../api/smartthings/connectSmartThings';
+import { disconnectSmartThings } from '../../api/smartthings/disconnectSmartThings';
+import { getSmartThingsAuthorizationUrl } from '../../api/smartthings/getSmartThingsAuthorizationUrl';
+import { getSmartThingsConnection } from '../../api/smartthings/getSmartThingsConnection';
+import { getSmartThingsDevices } from '../../api/smartthings/getSmartThingsDevices';
+import { setDefaultSmartThingsLight } from '../../api/smartthings/setDefaultSmartThingsLight';
+import { syncSmartThingsDevices } from '../../api/smartthings/syncSmartThingsDevices';
 import SwapIcon from '../../assets/icons/profile/swapIcon.svg';
 import MyPageMenuItem from '../../components/mypage/MyPageMenuItem';
 import ProfileAvatar from '../../components/mypage/ProfileAvatar';
@@ -15,10 +22,20 @@ import { useLogout } from '../../hooks/mypage/useLogout';
 import { useProfileDetail } from '../../hooks/mypage/useProfileDetail';
 import { useSelectedProfile } from '../../hooks/profile/useSelectedProfile';
 import type { ProfileColorTone, ProfileScreenProps } from '../../types/mypage';
+import type {
+  SmartThingsConnection,
+  SmartThingsDevice,
+} from '../../types/smartthings';
 
 const BUG_REPORT_URL = 'https://naver.me/50B2ePqx';
 
 function ProfileScreen({ navigate }: ProfileScreenProps) {
+  const [smartThingsConnection, setSmartThingsConnection] =
+    React.useState<SmartThingsConnection | null>(null);
+  const [smartThingsDevices, setSmartThingsDevices] = React.useState<
+    SmartThingsDevice[]
+  >([]);
+  const [isSmartThingsLoading, setIsSmartThingsLoading] = React.useState(false);
   const opacity = useSharedValue(0);
   const translateY = useSharedValue(20);
 
@@ -92,6 +109,132 @@ function ProfileScreen({ navigate }: ProfileScreenProps) {
         '버그 제보 페이지를 열지 못했어요. 잠시 후 다시 시도해주세요.',
       );
     });
+  };
+
+  const lightDevices = useMemo(
+    () => smartThingsDevices.filter((device) => device.deviceType === 'LIGHT'),
+    [smartThingsDevices],
+  );
+
+  const loadSmartThings = async () => {
+    const [connection, devices] = await Promise.all([
+      getSmartThingsConnection(),
+      getSmartThingsDevices().catch(() => []),
+    ]);
+
+    setSmartThingsConnection(connection);
+    setSmartThingsDevices(devices);
+  };
+
+  const completeSmartThingsConnection = async (code: string) => {
+    try {
+      setIsSmartThingsLoading(true);
+      const connection = await connectSmartThings(code);
+      const devices = await syncSmartThingsDevices();
+      const lights = devices.filter((device) => device.deviceType === 'LIGHT');
+
+      setSmartThingsConnection(connection);
+      setSmartThingsDevices(devices);
+
+      if (lights.length === 1 && !lights[0].isDefault) {
+        const selectedDevice = await setDefaultSmartThingsLight(lights[0].id);
+        setSmartThingsDevices((currentDevices) =>
+          currentDevices.map((device) => ({
+            ...device,
+            isDefault: device.id === selectedDevice.id,
+          })),
+        );
+      }
+
+      Alert.alert(
+        '삼성 스마트싱스',
+        lights.length > 1
+          ? '연동됐어요. 사용할 기본 조명을 선택해 주세요.'
+          : '연동됐어요.',
+      );
+    } catch (error) {
+      Alert.alert(
+        '삼성 스마트싱스',
+        getApiErrorMessage(error, '스마트싱스 연동에 실패했어요.'),
+      );
+    } finally {
+      setIsSmartThingsLoading(false);
+    }
+  };
+
+  const handleSmartThingsUrl = (url: string | null) => {
+    if (!url || !url.startsWith('bbaekkom://smartthings/callback')) {
+      return;
+    }
+
+    const code = extractQueryParam(url, 'code');
+    if (!code) {
+      Alert.alert('삼성 스마트싱스', '인증 code를 찾지 못했어요.');
+      return;
+    }
+
+    completeSmartThingsConnection(code).catch(() => undefined);
+  };
+
+  useEffect(() => {
+    loadSmartThings().catch(() => undefined);
+    Linking.getInitialURL().then(handleSmartThingsUrl).catch(() => undefined);
+
+    const subscription = Linking.addEventListener('url', (event) => {
+      handleSmartThingsUrl(event.url);
+    });
+
+    return () => subscription.remove();
+  }, []);
+
+  const handleSmartThingsPress = async () => {
+    try {
+      setIsSmartThingsLoading(true);
+      const { authorizationUrl } = await getSmartThingsAuthorizationUrl();
+      await Linking.openURL(authorizationUrl);
+    } catch (error) {
+      Alert.alert(
+        '삼성 스마트싱스',
+        getApiErrorMessage(error, '스마트싱스 인증 화면을 열지 못했어요.'),
+      );
+      setIsSmartThingsLoading(false);
+    }
+  };
+
+  const handleSmartThingsDisconnect = async () => {
+    try {
+      setIsSmartThingsLoading(true);
+      await disconnectSmartThings();
+      setSmartThingsConnection({ connected: false });
+      setSmartThingsDevices([]);
+    } catch (error) {
+      Alert.alert(
+        'SmartThings',
+        getApiErrorMessage(error, '스마트싱스 연동 해제에 실패했어요.'),
+      );
+    } finally {
+      setIsSmartThingsLoading(false);
+    }
+  };
+
+  const handleDefaultLightPress = async (deviceId: number) => {
+    try {
+      setIsSmartThingsLoading(true);
+      const selectedDevice = await setDefaultSmartThingsLight(deviceId);
+      setSmartThingsDevices((devices) =>
+        devices.map((device) => ({
+          ...device,
+          isDefault: device.id === selectedDevice.id,
+        })),
+      );
+    } catch (error) {
+      Alert.alert(
+        '삼성 스마트싱스',
+        getApiErrorMessage(error, '기본 조명을 선택하지 못했어요.'),
+      );
+    } finally {
+      setIsSmartThingsLoading(false);
+    }
   };
 
   if (isLoading || (profileDetailQuery.isLoading && !profile)) {
@@ -204,8 +347,49 @@ function ProfileScreen({ navigate }: ProfileScreenProps) {
               onPress={() => navigate('Settings')}
               showChevron
             />
+            <MyPageMenuItem
+              label={
+                isSmartThingsLoading
+                  ? '삼성 스마트싱스 처리 중...'
+                  : smartThingsConnection?.connected
+                    ? '삼성 스마트싱스 연동됨'
+                    : '삼성 스마트싱스 연동'
+              }
+              onPress={
+                isSmartThingsLoading ? undefined : handleSmartThingsPress
+              }
+              showChevron
+            />
           </View>
+          {lightDevices.length > 0 ? (
+            <View className="mb-3 bg-white py-3">
+              <Text className="px-8 py-2 font-cafe text-base text-black/30">
+                기본 조명
+              </Text>
+              {lightDevices.map((device) => (
+                <MyPageMenuItem
+                  key={device.id}
+                  label={`${device.label}${device.isDefault ? ' · 기본' : ''}`}
+                  onPress={
+                    isSmartThingsLoading
+                      ? undefined
+                      : () => handleDefaultLightPress(device.id)
+                  }
+                  showChevron={!device.isDefault}
+                />
+              ))}
+            </View>
+          ) : null}
           <View className="bg-white">
+            {smartThingsConnection?.connected ? (
+              <MyPageMenuItem
+                label="삼성 스마트싱스 연동 해제"
+                onPress={
+                  isSmartThingsLoading ? undefined : handleSmartThingsDisconnect
+                }
+                destructive
+              />
+            ) : null}
             <MyPageMenuItem
               label={logoutMutation.isPending ? '로그아웃 중...' : '로그아웃'}
               onPress={logoutMutation.isPending ? undefined : handleLogout}
@@ -255,6 +439,13 @@ function getAgeInMonths(birthDate: string | null | undefined) {
 function getCardTone(index: number): ProfileColorTone {
   const tones: ProfileColorTone[] = ['blue', 'yellow', 'pink', 'green'];
   return tones[index % tones.length];
+}
+
+function extractQueryParam(url: string, key: string) {
+  const queryString = url.split('?')[1] ?? '';
+  const params = new URLSearchParams(queryString);
+
+  return params.get(key);
 }
 
 function getApiErrorMessage(error: unknown, fallback: string) {
