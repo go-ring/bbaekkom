@@ -77,6 +77,32 @@ class ChatDatabaseException(BaseAppException):
             data=data
         )
 
+class ChatSmartThingsParseException(BaseAppException):
+    """
+    smartThings form 파라미터를 SmartThingsContext로 파싱하는 중 발생하는 예외입니다.
+    """
+    def __init__(self, raw: str | None = None):
+        super().__init__(
+            message="smartThings 파라미터를 파싱할 수 없습니다.",
+            status_code=400,
+            error_code="CHAT_SMART_THINGS_PARSE_ERROR",
+            data={"raw": raw},
+        )
+
+
+class ChatSmartThingsProfileException(BaseAppException):
+    """
+    SmartThings 프로필 매핑에 해당 emotion 항목이 없거나 커맨드가 비어 있을 때 발생하는 예외입니다.
+    """
+    def __init__(self, message: str, data: Optional[dict[str, Any]] = None):
+        super().__init__(
+            message=message,
+            status_code=500,
+            error_code="CHAT_SMART_THINGS_PROFILE_ERROR",
+            data=data,
+        )
+
+
 class ChatSummaryGenerationException(BaseAppException):
     """
     대화 세션 종료 시 보호자용 요약을 생성하는 중 발생하는 예외입니다.

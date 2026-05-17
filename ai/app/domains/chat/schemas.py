@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from enum import Enum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer 
 
 
 class Gender(str, Enum):
@@ -15,6 +15,8 @@ class Emotion(str, Enum):
     BORING = "BORING"
     HAPPY = "HAPPY"
     LAUGHING = "LAUGHING"
+    SLEEPING = "SLEEPING"
+    AWAKENING = "AWAKENING"
 
 
 class SenderType(str, Enum):
@@ -30,6 +32,54 @@ class Animation(str, Enum):
     LAUGHROLL = "LAUGHROLL"
     HAPPYJUMP = "HAPPYJUMP"
     NONE = "NONE"
+
+
+class SmartThingsAction(str, Enum):
+    SWITCH = "SWITCH"
+    SET_BRIGHTNESS = "SET_BRIGHTNESS"
+    SET_COLOR = "SET_COLOR"
+    SET_COLOR_TEMPERATURE = "SET_COLOR_TEMPERATURE"
+
+
+class SmartThingsTiming(str, Enum):
+    BEFORE_SPEECH = "BEFORE_SPEECH"
+    AFTER_SPEECH = "AFTER_SPEECH"
+
+
+class SmartThingsParameters(BaseModel):
+    on: bool | None = None
+    brightness: int | None = None
+    hue: int | None = None
+    saturation: int | None = None
+    temperatureKelvin: int | None = None
+
+    @model_serializer
+    def serialize(self) -> dict:
+        return {k: v for k, v in self.__dict__.items() if v is not None}
+
+
+class SmartThingsCommand(BaseModel):
+    action: SmartThingsAction
+    parameters: SmartThingsParameters
+
+
+class SmartThingsCommandEntry(BaseModel):
+    timing: SmartThingsTiming
+    command: SmartThingsCommand
+
+
+class SmartThingsDeviceContext(BaseModel):
+    deviceId: int
+    label: str | None = None
+    roomName: str | None = None
+    deviceType: str | None = None
+    isDefault: bool | None = None
+
+
+class SmartThingsContext(BaseModel):
+    available: bool = False
+    dev_light_option: bool = False
+    devices: list[SmartThingsDeviceContext] = Field(default_factory=list)
 
 
 class ChatSessionPayload(BaseModel):
@@ -149,6 +199,7 @@ class ChatGenerationResult(BaseModel):
     text: str
     emotion: Emotion
     animation: Animation
+    smart_things_commands: list[SmartThingsCommandEntry] = Field(default_factory=list)
     metrics: ChatGenerationMetrics
 
 
@@ -172,6 +223,7 @@ class ChatMessageProcessAiData(BaseModel):
     emotion: Emotion
     animation: Animation
     tts: ChatMessageProcessTtsData
+    smart_things_commands: list[SmartThingsCommandEntry] = Field(default_factory=list)
 
 
 class ChatMessageProcessMetrics(BaseModel):
@@ -219,4 +271,5 @@ class ChatPromptContext(BaseModel):
     current_session_recent_messages: list[ChatPromptMessage] = Field(default_factory=list)
     retrieved_relevant_messages: list[ChatPromptMessage] = Field(default_factory=list)
     recent_chat_sessions: list[ChatPromptRecentSession] = Field(default_factory=list)
+    smart_things_context: SmartThingsContext | None = None
     user_text: str

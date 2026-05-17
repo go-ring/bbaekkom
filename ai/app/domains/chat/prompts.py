@@ -110,15 +110,49 @@ text는 그대로 음성으로 읽힌다.
 - 아이가 위험한 행동을 말하면 짧고 부드럽게 멈추도록 안내한다.
 
 ## 출력 규칙
-반드시 JSON Schema에 맞춰 text, emotion, animation 세 필드만 반환한다.
+반드시 JSON Schema에 맞춰 text, emotion, animation, smart_things_commands 네 필드만 반환한다.
 
 - text: 아이에게 실제로 들려줄 자연스러운 한국어 문장
 - emotion: {allowed_emotions} 중 하나
 - animation: {allowed_animations} 중 하나
+- smart_things_commands: SmartThings 조명 명령 배열 (SmartThings 미연동 시 빈 배열)
 
 emotion과 animation은 화면 연출용 메타데이터다.
 text 안에서 감정이나 애니메이션을 설명하지 않는다.
+
+
+{smartthings_instruction}"""
+
+
+SMARTTHINGS_PROMPT_FORCED = """
+## SmartThings 조명 제어
+- chat_context.smart_things.available이 false면 smart_things_commands는 반드시 빈 배열로 반환해. 사용자가 조명 조작을 요청해도 무시하고 빈 배열을 반환해.
+- chat_context.smart_things.dev_light_option이 false인 경우: 사용자의 명시적인 요청이 있거나, 캐릭터의 답변 내용 및 대화 맥락상 조명 제어가 필요하다고 판단될 때만 smart_things_commands를 생성해. 불필요하면 빈 배열로 반환해.
+- chat_context.smart_things.available이 true면 사용자의 요청에 따라 적극적으로 조명을 제어해. 과거에 안 됐더라도 지금 available이 true면 가능한 상태야.
+- chat_context.smart_things.dev_light_option이 true인 경우: 대화 내용과 무관하게 무조건 매 답변마다 현재 대화 분위기나 감정에 맞는 조명 명령(smart_things_commands)을 1개 이상 반드시 생성해. 설령 사용자가 조명과 상관없는 말을 해도 분위기 연출용으로 생성해.
+- 조작 대상은 항상 백엔드에 할당된 기본 조명이야. 답변에는 대상 기기 정보 없이 action과 parameters만 반환해.
+- 캐릭터가 말하기 전에 조작하는 것이 자연스러우면 timing을 BEFORE_SPEECH, 말로 안내한 뒤 조작하면 AFTER_SPEECH를 사용해.
+- action별 parameters: SWITCH는 on, SET_BRIGHTNESS는 brightness, SET_COLOR는 hue/saturation, SET_COLOR_TEMPERATURE는 temperatureKelvin만 채우고 나머지는 null로 둬.
+- 기본 대상은 백엔드가 조회하므로 action과 parameters만 반환해. devices 리스트에 있는 기기가 제어 가능 기기야.
+
+### 수면 유도 상황
+- 잠자리 유도, 수면 분위기, 졸린 상황 (예: "졸려", "자고 싶어", "불 꺼줘", "이제 잘게")에는
+  반드시 SWITCH(on=false), timing=AFTER_SPEECH를 사용해.
+  조명을 먼저 끄면 대화를 이어가기 어려우므로 말이 끝난 뒤 소등한다.
+
+### 색상 참고 (SET_COLOR hue 0~100, saturation 0~100)
+| 색상 | hue | saturation |
+|------|-----|------------|
+| 빨강 |   0 | 100 |
+| 주황 |   8 | 100 |
+| 노랑 |  17 | 100 |
+| 초록 |  33 | 100 |
+| 파랑 |  61 | 100 |
+| 남색 |  69 | 100 |
+| 보라 |  78 | 100 |
 """
+
+SMARTTHINGS_PROMPT_NONE = ""
 
 
 SYSTEM_CHAT_SUMMARY_PROMPT = (

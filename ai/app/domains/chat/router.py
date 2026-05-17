@@ -15,6 +15,7 @@ from app.domains.chat.schemas import (
 from app.domains.chat.service import (
     finalize_chat_session,
     initialize_chat_session,
+    parse_smart_things_context,
     process_chat_message,
 )
 
@@ -45,6 +46,7 @@ async def process_message(
     chat_session_id: int = Path(...),
     file: UploadFile = File(...),
     is_interrupted: bool = Form(..., alias="isInterrupted"),
+    smart_things: str | None = Form(None, alias="smartThings"),
     db: AsyncSession = Depends(get_db),
     redis_client: Redis = Depends(get_redis),
 ) -> ChatMessageProcessResponse:
@@ -54,6 +56,7 @@ async def process_message(
         chat_session_id=chat_session_id,
         file=file,
         is_interrupted=is_interrupted,
+        smart_things_context=parse_smart_things_context(smart_things),
     )
 
 
