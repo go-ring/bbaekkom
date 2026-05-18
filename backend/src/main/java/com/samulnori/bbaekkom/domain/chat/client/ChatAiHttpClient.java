@@ -33,6 +33,7 @@ public class ChatAiHttpClient implements ChatAiClient {
     private static final String FILE_PART_NAME = "file";
     private static final String IS_INTERRUPTED_PART_NAME = "isInterrupted";
     private static final String SMART_THINGS_PART_NAME = "smartThings";
+    private static final String BEDTIME_PART_NAME = "bedtime";
     private static final String DEFAULT_FILE_NAME = "audio.wav";
     private static final String TTS_PROVIDER_ERROR_CODE = "TTS_PROVIDER_ERROR";
     private static final int RATE_LIMIT_STATUS_CODE = 429;
@@ -88,6 +89,9 @@ public class ChatAiHttpClient implements ChatAiClient {
             multipartBodyBuilder.part(IS_INTERRUPTED_PART_NAME, isInterrupted);
             if (request.getSmartThings() != null) {
                 multipartBodyBuilder.part(SMART_THINGS_PART_NAME, toJson(request.getSmartThings()));
+            }
+            if (request.getBedtime() != null) {
+                multipartBodyBuilder.part(BEDTIME_PART_NAME, toJson(request.getBedtime()));
             }
 
             return aiWebClient.post()

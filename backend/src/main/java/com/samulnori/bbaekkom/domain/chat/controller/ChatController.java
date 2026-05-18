@@ -101,6 +101,7 @@ public class ChatController {
             @PathVariable("chat_session_id") String chatSessionId,
             @RequestParam("audio") MultipartFile audio,
             @RequestParam("isInterrupted") Boolean isInterrupted,
+            @RequestParam(name = "sleepTime", required = false) String sleepTime,
             @RequestParam(name = "smartThingsAvailable", required = false) Boolean smartThingsAvailable) {
 
         chatService.dispatchVoiceMessageToAi(
@@ -109,6 +110,7 @@ public class ChatController {
                 chatSessionId,
                 audio,
                 isInterrupted,
+                sleepTime,
                 smartThingsAvailable);
 
         return ResponseEntity

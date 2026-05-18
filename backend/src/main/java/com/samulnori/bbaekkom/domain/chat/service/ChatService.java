@@ -10,6 +10,7 @@ import com.samulnori.bbaekkom.domain.character.repository.HiddenPromptRepository
 import com.samulnori.bbaekkom.domain.character.dto.response.CharacterRenderResourceResponse;
 import com.samulnori.bbaekkom.domain.character.service.CharacterRenderResourceService;
 import com.samulnori.bbaekkom.domain.chat.client.ChatAiClient;
+import com.samulnori.bbaekkom.domain.chat.client.dto.request.ChatAiBedtimeContextRequest;
 import com.samulnori.bbaekkom.domain.chat.client.dto.request.ChatAiFinalizeRequest;
 import com.samulnori.bbaekkom.domain.chat.client.dto.request.ChatAiMessageRequest;
 import com.samulnori.bbaekkom.domain.chat.client.dto.request.ChatAiSessionInitRequest;
@@ -35,6 +36,10 @@ import com.samulnori.bbaekkom.domain.smartthings.service.SmartThingsSettingServi
 import com.samulnori.bbaekkom.domain.smartthings.service.SmartThingsService;
 import java.io.IOException;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -60,6 +65,8 @@ public class ChatService {
 
     private static final int DEFAULT_REQUESTED_TIMER_MINUTES = 15;
     private static final int CHAT_MESSAGE_PAGE_EXTRA_SIZE = 1;
+    private static final int NOON_MINUTE_OF_DAY = 12 * 60;
+    private static final DateTimeFormatter SLEEP_TIME_FORMATTER = DateTimeFormatter.ofPattern("H:mm");
 
     private static final String DEFAULT_AUDIO_FILE_NAME = "audio.wav";
     private static final Set<String> SUPPORTED_AUDIO_CONTENT_TYPES = Set.of(
@@ -297,6 +304,7 @@ public class ChatService {
             String encodedSessionId,
             MultipartFile audio,
             Boolean isInterrupted,
+            String sleepTime,
             Boolean smartThingsAvailable) {
 
         ChatSessionCheckResult sessionCheckResult = executeWriteTransaction(
@@ -317,7 +325,7 @@ public class ChatService {
             throw new BbaekkomException(ErrorCode.INVALID_INPUT_VALUE);
         }
 
-        ChatAiMessageRequest aiMessageRequest = createAiMessageRequest(userId, audio, smartThingsAvailable);
+        ChatAiMessageRequest aiMessageRequest = createAiMessageRequest(userId, audio, sleepTime, smartThingsAvailable);
 
         chatAiMessageProcessor.process(sessionCheckResult.chatSessionId(), aiMessageRequest, isInterrupted)
                 .subscribe();
@@ -438,6 +446,7 @@ public class ChatService {
     }
 
     private ChatAiMessageRequest createAiMessageRequest(Long userId, MultipartFile audio,
+            String sleepTime,
             Boolean smartThingsAvailable) {
         try {
             return ChatAiMessageRequest.builder()
@@ -445,9 +454,49 @@ public class ChatService {
                     .fileName(resolveFileName(audio.getOriginalFilename()))
                     .contentType(normalizeContentType(audio.getContentType()))
                     .smartThings(createSmartThingsContext(userId, smartThingsAvailable))
+                    .bedtime(createBedtimeContext(sleepTime))
                     .build();
         } catch (IOException e) {
             throw new BbaekkomException(ErrorCode.CHAT_AUDIO_FILE_READ_FAILED);
+        }
+    }
+
+    private ChatAiBedtimeContextRequest createBedtimeContext(String sleepTime) {
+        if (sleepTime == null || sleepTime.isBlank()) {
+            return ChatAiBedtimeContextRequest.builder()
+                    .configured(false)
+                    .afterBedtime(false)
+                    .build();
+        }
+
+        LocalTime bedtime = parseSleepTime(sleepTime);
+        LocalTime now = LocalTime.now();
+        int nowMinute = now.getHour() * 60 + now.getMinute();
+        int bedtimeMinute = bedtime.getHour() * 60 + bedtime.getMinute();
+        boolean afterBedtime = nowMinute >= bedtimeMinute;
+
+        if (!afterBedtime && nowMinute < NOON_MINUTE_OF_DAY && bedtimeMinute >= NOON_MINUTE_OF_DAY) {
+            afterBedtime = true;
+        }
+
+        Integer minutesUntilBedtime = null;
+        if (!afterBedtime) {
+            minutesUntilBedtime = Math.toIntExact(now.until(bedtime, ChronoUnit.MINUTES));
+        }
+
+        return ChatAiBedtimeContextRequest.builder()
+                .configured(true)
+                .time(bedtime.format(DateTimeFormatter.ofPattern("HH:mm")))
+                .afterBedtime(afterBedtime)
+                .minutesUntilBedtime(minutesUntilBedtime)
+                .build();
+    }
+
+    private LocalTime parseSleepTime(String sleepTime) {
+        try {
+            return LocalTime.parse(sleepTime.trim(), SLEEP_TIME_FORMATTER);
+        } catch (DateTimeParseException e) {
+            throw new BbaekkomException(ErrorCode.INVALID_INPUT_VALUE);
         }
     }
 
