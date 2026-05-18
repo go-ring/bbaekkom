@@ -182,6 +182,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
   const isEndingConversationRef = useRef(false);
   const isSendingVoiceRef = useRef(false);
   const isVoiceMonitoringEnabledRef = useRef(true);
+  const sessionStartSwitchChatSessionIdRef = useRef<string | null>(null);
   const stageWidthRef = useRef(0);
   const endingFadeProgress = useRef(new Animated.Value(0)).current;
   const endingMascotProgress = useRef(new Animated.Value(0)).current;
@@ -686,6 +687,19 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
   useEffect(() => {
     isVoiceMonitoringEnabledRef.current = isVoiceMonitoringEnabled;
   }, [isVoiceMonitoringEnabled]);
+
+  useEffect(() => {
+    if (
+      !chatSessionId ||
+      smartThingsReadiness?.commandAvailable !== true ||
+      sessionStartSwitchChatSessionIdRef.current === chatSessionId
+    ) {
+      return;
+    }
+
+    sessionStartSwitchChatSessionIdRef.current = chatSessionId;
+    runSmartThingsSwitchCommand(true, accessToken).catch(() => undefined);
+  }, [accessToken, chatSessionId, smartThingsReadiness?.commandAvailable]);
 
   useEffect(() => {
     if (!profileId || !chatSessionId) {
@@ -1215,6 +1229,10 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
     stopConversationTts().catch(() => undefined);
 
     try {
+      const smartThingsSwitchOffPromise =
+        smartThingsReadiness?.commandAvailable === true
+          ? runSmartThingsSwitchCommand(false, accessToken).catch(() => undefined)
+          : Promise.resolve();
       const closeSessionPromise = endConversation({
         profileId,
         chatSessionId,
@@ -1241,6 +1259,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
           toValue: 1,
           useNativeDriver: true,
         }),
+        smartThingsSwitchOffPromise,
         closeSessionPromise,
         wait(ENDING_MASCOT_MIN_DISPLAY_MS),
       ]);
@@ -1265,6 +1284,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
     navigate,
     profileId,
     queryClient,
+    smartThingsReadiness?.commandAvailable,
     endPreviewSpeechIfNeeded,
     holdPreviewBubble,
     setErrorMessage,
@@ -2379,6 +2399,22 @@ async function runSmartThingsCommands(
       console.warn('SmartThings command failed:', error);
     }
   }
+}
+
+function runSmartThingsSwitchCommand(
+  on: boolean,
+  accessToken?: string | null,
+) {
+  return executeSmartThingsCommand({
+    accessToken,
+    request: {
+      timing: on ? 'BEFORE_SPEECH' : 'AFTER_SPEECH',
+      command: {
+        action: 'SWITCH',
+        parameters: { on },
+      },
+    },
+  });
 }
 
 export default ConversationScreen;
