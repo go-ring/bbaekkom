@@ -1,17 +1,38 @@
 import asyncio
 import logging
 import re
+import time
 from typing import Any
 
 from app.core.config import settings
-from app.core.exceptions import STTModelException
+from app.core.executors import run_local_inference
+from app.core.exceptions import STTModelException, STTValidationException
 
 logger = logging.getLogger(__name__)
 
-_model: Any | None = None
-_model_lock = asyncio.Lock()
+_model_pool: list[Any] = []
+_available_models: asyncio.Queue[Any] | None = None
+_model_pool_lock = asyncio.Lock()
+_inference_semaphore: asyncio.Semaphore | None = None
 
 HANGUL_PATTERN = re.compile(r"[가-힣]")
+
+def _get_qwen_pool_size() -> int:
+    return max(1, settings.qwen_model_pool_size)
+
+
+def _get_qwen_max_concurrency() -> int:
+    configured = max(1, settings.qwen_max_concurrency)
+    pool_size = _get_qwen_pool_size()
+    if configured > pool_size:
+        logger.warning(
+            "Qwen max concurrency exceeds pool size; adjusted. configured=%s poolSize=%s effective=%s",
+            configured,
+            pool_size,
+            pool_size,
+        )
+        return pool_size
+    return configured
 
 
 def _get_qwen_model_name() -> str:
@@ -72,16 +93,12 @@ def _resolve_device_config() -> tuple[Any, str]:
     return torch.float32, "cpu"
 
 
-def _load_qwen3_asr_model() -> Any:
-    """
-    Qwen3-ASR 모델을 프로세스당 한 번 로드합니다.
-
-    모델 로드는 비용이 크므로 요청마다 새로 만들지 않고 전역 캐시에 저장합니다.
-    """
+def _load_qwen3_asr_model(pool_index: int = 0) -> Any:
+    """Qwen3-ASR 모델을 pool slot 별로 로드합니다."""
     try:
         from qwen_asr import Qwen3ASRModel
     except Exception as exc:
-        logger.exception("qwen_asr 패키지 import에 실패했습니다.")
+        logger.exception("qwen_asr package import failed.")
         raise STTModelException(
             message="Qwen3-ASR 패키지가 설치되어 있지 않거나 import할 수 없습니다.",
             data={"detail": str(exc), "install": "pip install -U qwen-asr"},
@@ -89,40 +106,95 @@ def _load_qwen3_asr_model() -> Any:
 
     dtype, device_map = _resolve_device_config()
     model_name = _get_qwen_model_name()
-    logger.info("Qwen3-ASR 모델을 로드합니다: %s", model_name)
+    logger.info(
+        "Qwen3-ASR model loading started. model=%s poolIndex=%s",
+        model_name,
+        pool_index,
+    )
 
     try:
-        return Qwen3ASRModel.from_pretrained(
+        model = Qwen3ASRModel.from_pretrained(
             model_name,
             dtype=dtype,
             device_map=device_map,
             max_inference_batch_size=1,
             max_new_tokens=256,
         )
+        logger.info(
+            "Qwen3-ASR model loaded. model=%s poolIndex=%s",
+            model_name,
+            pool_index,
+        )
+        return model
     except Exception as exc:
-        logger.exception("Qwen3-ASR 모델 로드에 실패했습니다.")
+        logger.exception(
+            "Qwen3-ASR model loading failed. model=%s poolIndex=%s poolSize=%s",
+            model_name,
+            pool_index,
+            _get_qwen_pool_size(),
+        )
         raise STTModelException(
             message="Qwen3-ASR 모델 로드에 실패했습니다.",
             data={"detail": str(exc), "model": model_name},
         ) from exc
 
 
+async def _ensure_qwen3_asr_model_pool() -> None:
+    global _available_models, _inference_semaphore
+
+    if _available_models is not None:
+        return
+
+    async with _model_pool_lock:
+        if _available_models is not None:
+            return
+
+        pool_size = _get_qwen_pool_size()
+        max_concurrency = _get_qwen_max_concurrency()
+        loaded_models: list[Any] = []
+        started_at = time.perf_counter()
+        logger.info(
+            "Qwen3-ASR model pool initialization started. poolSize=%s maxConcurrency=%s",
+            pool_size,
+            max_concurrency,
+        )
+
+        try:
+            for index in range(pool_size):
+                loaded_models.append(await run_local_inference(_load_qwen3_asr_model, index))
+        except Exception:
+            logger.exception(
+                "Qwen3-ASR model pool initialization failed. requestedPoolSize=%s loadedCount=%s",
+                pool_size,
+                len(loaded_models),
+            )
+            raise
+
+        queue: asyncio.Queue[Any] = asyncio.Queue(maxsize=pool_size)
+        for model in loaded_models:
+            queue.put_nowait(model)
+
+        _model_pool.clear()
+        _model_pool.extend(loaded_models)
+        _available_models = queue
+        _inference_semaphore = asyncio.Semaphore(max_concurrency)
+        logger.info(
+            "Qwen3-ASR model pool initialized. poolSize=%s maxConcurrency=%s elapsedMs=%s",
+            pool_size,
+            max_concurrency,
+            int((time.perf_counter() - started_at) * 1000),
+        )
+
+
 async def get_qwen3_asr_model() -> Any:
-    """
-    비동기 요청 환경에서 Qwen3-ASR 모델 싱글톤을 안전하게 반환합니다.
+    await _ensure_qwen3_asr_model_pool()
+    if not _model_pool:
+        raise STTModelException(message="Qwen3-ASR model pool is empty.")
+    return _model_pool[0]
 
-    여러 요청이 동시에 처음 들어와도 lock으로 모델 로드를 한 번만 수행합니다.
-    """
-    global _model
 
-    if _model is not None:
-        return _model
-
-    async with _model_lock:
-        if _model is None:
-            _model = await asyncio.to_thread(_load_qwen3_asr_model)
-
-    return _model
+async def preload_qwen3_asr_model() -> None:
+    await _ensure_qwen3_asr_model_pool()
 
 
 def _extract_transcription_text(results: Any) -> str:
@@ -136,6 +208,10 @@ def _extract_transcription_text(results: Any) -> str:
         return ""
 
     first_result = results[0] if isinstance(results, list) else results
+
+    if isinstance(first_result, str):
+        return first_result.strip()
+
     text = getattr(first_result, "text", None)
 
     if isinstance(text, str):
@@ -146,7 +222,7 @@ def _extract_transcription_text(results: Any) -> str:
         if isinstance(dict_text, str):
             return dict_text.strip()
 
-    return str(first_result).strip()
+    return ""
 
 
 def _extract_transcription_language(results: Any) -> str:
@@ -178,6 +254,32 @@ def _is_valid_korean_transcription(text: str) -> bool:
     return bool(HANGUL_PATTERN.search(text))
 
 
+def _is_context_leakage(text: str) -> bool:
+    """
+    Qwen3-ASR가 무음/잡음 입력에서 context 힌트를 결과처럼 반환하는 경우를 막습니다.
+
+    context는 인식 보조 정보일 뿐 사용자 발화로 저장되면 안 됩니다.
+    """
+    normalized_text = _normalize_text_for_comparison(text)
+    normalized_context = _normalize_text_for_comparison(_get_qwen_context())
+
+    if not normalized_text or not normalized_context:
+        return False
+
+    return (
+        normalized_text == normalized_context
+        or normalized_context in normalized_text
+        or (
+            normalized_text in normalized_context
+            and len(normalized_text) >= 20
+        )
+    )
+
+
+def _normalize_text_for_comparison(text: str) -> str:
+    return re.sub(r"\s+", "", text).strip()
+
+
 def _run_transcription(model: Any, file_path: str) -> str:
     """Qwen3-ASR 모델에 WAV 파일 경로를 전달해 STT를 수행합니다."""
     results = model.transcribe(
@@ -189,9 +291,36 @@ def _run_transcription(model: Any, file_path: str) -> str:
     text = _extract_transcription_text(results)
     logger.info("Qwen3-ASR 변환 완료: language=%s text=%s", language or "-", text)
 
-    if text and not _is_valid_korean_transcription(text):
-        logger.warning("한국어가 아닌 STT 결과를 폐기합니다: %s", text)
-        return ""
+    if not text:
+        logger.warning(
+            "Qwen3-ASR 결과에 유효한 text가 없습니다: resultType=%s language=%s",
+            type(results).__name__,
+            language or "-",
+        )
+        raise STTValidationException(
+            message="인식할 수 있는 발화가 없습니다.",
+            data={"language": language or None},
+        )
+
+    if _is_context_leakage(text):
+        logger.warning(
+            "STT context가 결과로 반환되어 폐기합니다: text=%s",
+            text,
+        )
+        raise STTValidationException(
+            message="인식할 수 있는 발화가 없습니다.",
+            data={"language": language or None, "reason": "context_leakage"},
+        )
+
+    if not _is_valid_korean_transcription(text):
+        logger.warning(
+            "한국어가 아닌 STT 결과를 폐기합니다: text=%s",
+            text,
+        )
+        raise STTValidationException(
+            message="인식할 수 있는 한국어 발화가 없습니다.",
+            data={"language": language or None},
+        )
 
     return text
 
@@ -199,12 +328,34 @@ def _run_transcription(model: Any, file_path: str) -> str:
 async def transcribe_preprocessed_audio(file_path: str) -> str:
     """전처리된 WAV 파일을 Qwen3-ASR로 변환합니다."""
     try:
-        model = await get_qwen3_asr_model()
-        return await asyncio.to_thread(_run_transcription, model, file_path)
+        await _ensure_qwen3_asr_model_pool()
+        if _available_models is None or _inference_semaphore is None:
+            raise STTModelException(message="Qwen3-ASR model pool is not initialized.")
+
+        queue_wait_started_at = time.perf_counter()
+        await _inference_semaphore.acquire()
+        model = None
+        try:
+            model = await _available_models.get()
+            queue_wait_ms = int((time.perf_counter() - queue_wait_started_at) * 1000)
+            logger.info("Qwen3-ASR acquire completed. queueWaitMs=%s", queue_wait_ms)
+            inference_started_at = time.perf_counter()
+            result = await run_local_inference(_run_transcription, model, file_path)
+            logger.info(
+                "Qwen3-ASR inference completed. inferenceMs=%s",
+                int((time.perf_counter() - inference_started_at) * 1000),
+            )
+            return result
+        finally:
+            if model is not None:
+                _available_models.put_nowait(model)
+            _inference_semaphore.release()
+    except STTValidationException:
+        raise
     except STTModelException:
         raise
     except Exception as exc:
-        logger.exception("Qwen3-ASR 추론에 실패했습니다.")
+        logger.exception("Qwen3-ASR inference failed.")
         raise STTModelException(
             message="오디오 STT 변환에 실패했습니다.",
             data={"detail": str(exc)},

@@ -11,7 +11,6 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,15 +27,6 @@ public class CharacterImageStorage {
 
     @Value("${cloud.aws.s3.bucket}")
     private String bucket;
-
-    public String uploadBase64Image(String objectKey, String base64Image, String contentType) {
-        try {
-            byte[] imageBytes = Base64.getDecoder().decode(base64Image);
-            return uploadImageBytes(objectKey, imageBytes, contentType);
-        } catch (IllegalArgumentException e) {
-            throw new BbaekkomException(ErrorCode.AI_SERVER_RESPONSE_ERROR);
-        }
-    }
 
     public String uploadImageBytes(String objectKey, byte[] imageBytes, String contentType) {
         try {

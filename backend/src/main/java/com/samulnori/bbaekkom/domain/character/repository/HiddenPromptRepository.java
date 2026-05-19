@@ -7,5 +7,7 @@ import java.util.List;
 public interface HiddenPromptRepository extends JpaRepository<HiddenPrompt, Long> {
     List<HiddenPrompt> findAllByCharacterId(Long characterId);
 
+    List<HiddenPrompt> findAllByCharacterIdInOrderByCharacterIdAscIdAsc(List<Long> characterIds);
+
     long countByCharacterId(Long characterId);
 }

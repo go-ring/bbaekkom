@@ -7,7 +7,11 @@ import {
   forceX,
   forceY,
 } from 'd3-force';
-import type { ReportKeyword, WordCloudNode, WordCloudProps } from '../../types/report';
+import type {
+  ReportKeyword,
+  WordCloudNode,
+  WordCloudProps,
+} from '../../types/report';
 
 const CLOUD_WIDTH = 320;
 const CLOUD_HEIGHT = 180;

@@ -23,10 +23,10 @@ const TAB_ITEMS: TabItem[] = [
 
 function BottomBar({ activeScreen, onTabPress }: BottomBarProps) {
   return (
-    <View className="px-4 pb-4 pt-2">
-      <View className="rounded-[32px] bg-white px-3 py-4">
+    <View className="border-t border-black/5 bg-transparent px-4 pb-4">
+      <View className="rounded-full bg-white p-4">
         <View className="flex-row items-center justify-between">
-          {TAB_ITEMS.map(item => {
+          {TAB_ITEMS.map((item) => {
             const isActive = item.key === activeScreen;
 
             return (
@@ -55,13 +55,7 @@ function BottomBar({ activeScreen, onTabPress }: BottomBarProps) {
   );
 }
 
-function TabIcon({
-  screen,
-  active,
-}: {
-  screen: ScreenName;
-  active: boolean;
-}) {
+function TabIcon({ screen, active }: { screen: ScreenName; active: boolean }) {
   const Icon = getTabIcon(screen, active);
 
   return (

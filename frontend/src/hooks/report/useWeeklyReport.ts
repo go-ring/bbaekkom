@@ -14,5 +14,7 @@ export function useWeeklyReport({
         reportId: reportId as number,
       }),
     enabled: Boolean(profileId && reportId),
+    refetchOnMount: 'always',
+    staleTime: 0,
   });
 }

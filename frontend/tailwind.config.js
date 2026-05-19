@@ -5,24 +5,28 @@ module.exports = {
   theme: {
     extend: {
       fontFamily: {
-        light: ['NanumSquareRoundOTFL'],
-        regular: ['NanumSquareRoundOTFR'],
-        bold: ['NanumSquareRoundOTFB'],
-        extrabold: ['NanumSquareRoundOTFEB'],
+        cafe: ['Cafe24Ssurround'],
+        cafeAir: ['Cafe24SsurroundAir'],
+        nanumLight: ['NanumSquareRoundOTFL'],
+        nanum: ['NanumSquareRoundOTFR'],
+        nanumBold: ['NanumSquareRoundOTFB'],
+        nanumExtraBold: ['NanumSquareRoundOTFEB'],
       },
       colors: {
         // 🎨 Background 계열
         background: {
-          base: '#FFFBEF', // 기본 배경
+          base: '#FEFBEC', // 기본 배경 (#FFF8DB)
           warm: '#CBF2FF', // 살짝 색 들어간 배경
+          bubble: '#FFF9ED', // 말풍선 배경
           yellow: '#FDF3C0', // 포인트 배경 1
           blue: '#CBF2FF', // 포인트 배경 2
           gray: '#EAEAEB', // 회색 배경
         },
 
         // 🎯 포인트 컬러
-        primary: '#FFDC13',
+        primary: '#FEDA33',
         secondary: '#FCBB04',
+        tertiary: '#6BC4FF',
 
         // 🚦 상태 컬러
         info: '#00BFFF',

@@ -29,7 +29,8 @@ COPY requirements/base.txt requirements/base.txt
 RUN pip install --no-cache-dir -r requirements/base.txt
 
 # 7. 나머지 소스 코드 전체 복사
-COPY . .
+COPY app/ app/
+COPY evals/ evals/
 
 # 8. 컨테이너 실행
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

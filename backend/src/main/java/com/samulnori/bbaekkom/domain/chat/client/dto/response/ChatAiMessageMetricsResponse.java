@@ -13,8 +13,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ChatAiMessageMetricsResponse {
 
-    @JsonProperty("latency_ms")
-    private Integer latencyMs;
+    @JsonProperty("llm_latency_ms")
+    private Integer llmLatencyMs;
 
     @JsonProperty("stt_latency_ms")
     private Integer sttLatencyMs;
@@ -32,4 +32,8 @@ public class ChatAiMessageMetricsResponse {
 
     @JsonProperty("tts_model")
     private String ttsModel;
+
+    public Integer getLatencyMs() {
+        return llmLatencyMs;
+    }
 }

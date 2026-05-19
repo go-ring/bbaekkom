@@ -24,6 +24,13 @@ from evals.report_service.deterministic_metrics import run_common_checks
 from evals.report_service.features.guide_generator.deepeval_metrics import build_geval_metrics, score_case
 from evals.report_service.features.guide_generator.deterministic_metrics import run_guide_generator_checks
 from evals.report_service.features.development_analyzer.deterministic_metrics import run_development_analyzer_checks
+from evals.report_service.features.word_frequency_analyzer.deterministic_metrics import run_word_frequency_checks
+from evals.report_service.features.emotion_analyzer.deterministic_metrics import run_emotion_analyzer_checks
+from evals.report_service.features.emotion_analyzer.deepeval_metrics import (
+    build_geval_metrics as build_emotion_geval_metrics,
+    score_case as score_emotion_case,
+)
+from app.domains.report_service.modules.word_frequency_analyzer import _compute_word_frequency
 
 
 CASES_PATH = Path(__file__).resolve().parent / "cases" / "basic_cases.json"
@@ -88,6 +95,69 @@ def compute_development_direct(request_body: Dict[str, Any]) -> tuple[Dict[str, 
     eval_response = {"development_status": development_result}
     raw_response = {"development_status": {**development_result, "utterance_tokens": utterance_tokens}}
     return eval_response, raw_response
+
+
+def compute_emotion_direct(request_body: Dict[str, Any]) -> tuple[Dict[str, Any], Dict[str, Any]]:
+    """
+    API를 거치지 않고 emotion_analyzer 모듈을 직접 호출한다.
+
+    Returns:
+        (eval_response, raw_response) 튜플.
+        eval_response: emotion_state dict — eval 지표 계산에 사용.
+        raw_response: emotion_state + emotion_scores_raw(15개 원시 점수) — raw_results.json 및 deepeval 저장용.
+    """
+    import asyncio
+    from app.domains.report_service.modules.emotion_analyzer import _call_llm_analysis, _postprocess
+
+    conversation = [
+        {
+            "role": "child" if msg.get("sender_type") == "USER" else "ai",
+            "message": msg["content"],
+        }
+        for session in request_body.get("chat_history", [])
+        for msg in session.get("messages", [])
+    ]
+
+    llm_response = asyncio.run(_call_llm_analysis(conversation))
+    result = _postprocess(llm_response)
+    emotion_dict = result.model_dump()
+
+    eval_response = {"emotion_state": emotion_dict}
+    raw_response = {
+        "emotion_state": emotion_dict,
+        "emotion_scores_raw": llm_response.emotion_scores,
+    }
+    return eval_response, raw_response
+
+
+def compute_word_frequency_direct(request_body: Dict[str, Any]) -> tuple[Dict[str, Any], Dict[str, Any]]:
+    """
+    API를 거치지 않고 word_frequency_analyzer 모듈을 직접 호출한다.
+
+    Returns:
+        (eval_response, raw_response) 튜플.
+        eval_response: keywords 필드만 포함 — eval 지표 계산에 사용.
+        raw_response: eval_response와 동일.
+    """
+    utterances = [
+        msg["content"]
+        for session in request_body.get("chat_history", [])
+        for msg in session.get("messages", [])
+        if msg.get("sender_type") == "USER"
+    ]
+
+    result = _compute_word_frequency(utterances)
+
+    keywords = {
+        "total_words_spoken": result.total_words_spoken,
+        "top_words": [
+            {"keyword": w.word, "frequency": w.count}
+            for w in result.top_words
+        ],
+    }
+
+    response = {"keywords": keywords}
+    return response, response
 
 
 def write_summary_csv(all_results: List[Dict[str, Any]], run_dir: Path) -> None:
@@ -236,10 +306,120 @@ def write_summary_md(all_results: List[Dict[str, Any]], run_dir: Path) -> None:
             mark = "OK" if det.get("passed") else "FAIL"
             lines.append(f"| {row['case_id']} | {mlu_val} | {sc_val} | {mark} |")
 
+    em_rows = [
+        r for r in success_rows
+        if r.get("features", {}).get("emotion_analyzer", {}).get("deterministic")
+    ]
+    if em_rows:
+        schema_results = [
+            r["features"]["emotion_analyzer"]["deterministic"]["emotion_state_schema"]
+            for r in em_rows
+        ]
+        det_passed = sum(1 for s in schema_results if s.get("passed"))
+
+        lines.extend([
+            "",
+            "## emotion_analyzer",
+            "",
+            "### Deterministic",
+            "",
+            f"- emotion_state_schema: {det_passed} / {len(em_rows)} passed",
+        ])
+
+        em_deepeval_rows = [
+            r for r in em_rows
+            if r.get("features", {}).get("emotion_analyzer", {}).get("deepeval")
+        ]
+        if em_deepeval_rows:
+            metric_names = list(
+                em_deepeval_rows[0]["features"]["emotion_analyzer"]["deepeval"]["metrics"].keys()
+            )
+            metric_averages = {
+                m: sum(
+                    r["features"]["emotion_analyzer"]["deepeval"]["metrics"][m]["score"]
+                    for r in em_deepeval_rows
+                ) / len(em_deepeval_rows)
+                for m in metric_names
+            }
+            final_average = (
+                sum(r["features"]["emotion_analyzer"]["deepeval"]["final_score"] for r in em_deepeval_rows)
+                / len(em_deepeval_rows)
+            )
+
+            lines.extend([
+                "",
+                "### LLM Judge (GEval)",
+                "",
+                f"- evaluated_cases: {len(em_deepeval_rows)}",
+                f"- final_score_average: {final_average:.4f}",
+                "",
+                "#### Metric Averages",
+                "",
+            ])
+            for m, avg in metric_averages.items():
+                lines.append(f"- {m}: {avg:.4f}")
+
+        lines.extend([
+            "",
+            "#### Case Results",
+            "",
+            "| case_id | top_emotions | score_sum | det | llm |",
+            "| --- | --- | ---: | :---: | ---: |",
+        ])
+        for row, schema in zip(em_rows, schema_results):
+            det_mark = "OK" if schema.get("passed") else "FAIL"
+            top = ", ".join(schema.get("top_emotions", [])) if schema.get("passed") else "-"
+            score_sum = schema.get("score_sum", "-") if schema.get("passed") else "-"
+            deepeval = row.get("features", {}).get("emotion_analyzer", {}).get("deepeval")
+            llm_val = f"{deepeval['final_score']:.4f}" if deepeval else "-"
+            lines.append(f"| {row['case_id']} | {top} | {score_sum} | {det_mark} | {llm_val} |")
+
+    wf_rows = [
+        r for r in success_rows
+        if r.get("features", {}).get("word_frequency_analyzer", {}).get("deterministic")
+    ]
+    if wf_rows:
+        schema_results = [
+            r["features"]["word_frequency_analyzer"]["deterministic"]["keywords_schema"]
+            for r in wf_rows
+        ]
+        passed_count = sum(1 for s in schema_results if s.get("passed"))
+        totals = [s["total_words_spoken"] for s in schema_results if s.get("passed") and "total_words_spoken" in s]
+        avg_total = sum(totals) / len(totals) if totals else None
+
+        lines.extend([
+            "",
+            "## word_frequency_analyzer",
+            "",
+            "### Deterministic",
+            "",
+            f"- keywords_schema: {passed_count} / {len(wf_rows)} passed",
+        ])
+        if avg_total is not None:
+            lines.append(f"- avg_total_words_spoken: {avg_total:.1f}")
+
+        lines.extend([
+            "",
+            "#### Case Results",
+            "",
+            "| case_id | total_words_spoken | top_words_count | passed |",
+            "| --- | ---: | ---: | :---: |",
+        ])
+        for row, schema in zip(wf_rows, schema_results):
+            if schema.get("passed"):
+                lines.append(
+                    f"| {row['case_id']} "
+                    f"| {schema.get('total_words_spoken', '-')} "
+                    f"| {schema.get('top_words_count', '-')} "
+                    f"| OK |"
+                )
+            else:
+                lines.append(f"| {row['case_id']} | - | - | FAIL |")
+
     (run_dir / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-_FEATURES = ("guide_generator", "development_analyzer")
+_FEATURES = ("guide_generator", "development_analyzer", "word_frequency_analyzer", "emotion_analyzer")
 
 
 def run(feature: Optional[str] = None) -> None:
@@ -252,8 +432,10 @@ def run(feature: Optional[str] = None) -> None:
     """
     run_guide = feature in (None, "guide_generator")
     run_dev = feature in (None, "development_analyzer")
+    run_wf = feature in (None, "word_frequency_analyzer")
+    run_emotion = feature in (None, "emotion_analyzer")
 
-    if run_guide:
+    if run_guide or run_emotion:
         validate_gms_key()
 
     folder_label = feature if feature else "all"
@@ -267,6 +449,7 @@ def run(feature: Optional[str] = None) -> None:
 
     client = TestClient(app)
     metrics = build_geval_metrics() if run_guide else []
+    emotion_metrics = build_emotion_geval_metrics() if run_emotion else []
 
     raw_results = []
     all_results = []
@@ -297,13 +480,37 @@ def run(feature: Optional[str] = None) -> None:
                     features_result["development_analyzer"] = {
                         "deterministic": run_development_analyzer_checks(response),
                     }
+                if run_wf:
+                    features_result["word_frequency_analyzer"] = {
+                        "deterministic": run_word_frequency_checks(response),
+                    }
+                if run_emotion:
+                    features_result["emotion_analyzer"] = {
+                        "deterministic": run_emotion_analyzer_checks(response),
+                        "deepeval": score_emotion_case(case, response, emotion_metrics),
+                    }
                 raw_response = response
-            else:
+            elif run_dev:
                 eval_response, raw_response = compute_development_direct(request_body)
                 elapsed_ms = int((time.perf_counter() - started_at) * 1000)
-                common = run_common_checks(eval_response, elapsed_ms)
+                common = run_common_checks(eval_response, elapsed_ms, skip_schema=True)
                 features_result["development_analyzer"] = {
                     "deterministic": run_development_analyzer_checks(eval_response),
+                }
+            elif run_emotion:
+                eval_response, raw_response = compute_emotion_direct(request_body)
+                elapsed_ms = int((time.perf_counter() - started_at) * 1000)
+                common = run_common_checks(eval_response, elapsed_ms, skip_schema=True)
+                features_result["emotion_analyzer"] = {
+                    "deterministic": run_emotion_analyzer_checks(eval_response),
+                    "deepeval": score_emotion_case(case, raw_response, emotion_metrics),
+                }
+            else:
+                eval_response, raw_response = compute_word_frequency_direct(request_body)
+                elapsed_ms = int((time.perf_counter() - started_at) * 1000)
+                common = run_common_checks(eval_response, elapsed_ms, skip_schema=True)
+                features_result["word_frequency_analyzer"] = {
+                    "deterministic": run_word_frequency_checks(eval_response),
                 }
 
             raw_results.append({
@@ -327,6 +534,14 @@ def run(feature: Optional[str] = None) -> None:
                     f"det={'OK' if gd['deterministic']['passed'] else 'FAIL'} "
                     f"llm={gd['deepeval']['final_score']:.4f} "
                 )
+            elif run_emotion and not run_guide:
+                ea = features_result.get("emotion_analyzer", {})
+                det = ea.get("deterministic", {})
+                if det.get("passed"):
+                    guide_info = "det=OK "
+                else:
+                    reason = det.get("emotion_state_schema", {}).get("reason", "unknown")
+                    guide_info = f"det=FAIL({reason}) "
             print(f"[PASS] {case_id} {guide_info}({elapsed_ms}ms)")
 
         except Exception as e:

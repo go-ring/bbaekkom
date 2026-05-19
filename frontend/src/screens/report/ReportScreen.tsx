@@ -1,7 +1,15 @@
-import { useEffect } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef } from 'react';
+import { ScrollView, View } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from 'react-native-reanimated';
 import ReportCalendar from '../../components/report/ReportCalendar';
 import ReportListSection from '../../components/report/ReportListSection';
+import { ReportOverviewLoadingSkeleton } from '../../components/report/ReportLoadingSkeleton';
 import ReportStateCard from '../../components/report/ReportStateCard';
 import { useSelectedProfile } from '../../hooks/profile/useSelectedProfile';
 import { useDailyReports } from '../../hooks/report/useDailyReports';
@@ -12,6 +20,9 @@ import type {
   ReportCalendar as ReportCalendarType,
   ReportScreenProps,
 } from '../../types/report';
+import type { ProfileColorTone } from '../../types/mypage';
+
+const AnimatedScrollView = Animated.createAnimatedComponent(ScrollView);
 
 function ReportScreen({
   selectedDate,
@@ -21,8 +32,21 @@ function ReportScreen({
   onChatReportPress,
   onWeeklyReportPress,
 }: ReportScreenProps) {
+  const calendarOpacity = useSharedValue(0);
+  const calendarTranslateY = useSharedValue(16);
+  const listOpacity = useSharedValue(0);
+  const listTranslateY = useSharedValue(14);
+  const hasAnimatedListOnMount = useRef(false);
   const selectedProfileQuery = useSelectedProfile();
   const profileId = selectedProfileQuery.selectedProfileId;
+  const profileColorTone = useMemo(() => {
+    const profiles = selectedProfileQuery.data ?? [];
+    const profileIndex = profiles.findIndex(
+      (profile) => profile.profileId === profileId,
+    );
+
+    return getCardTone(profileIndex >= 0 ? profileIndex : 0);
+  }, [profileId, selectedProfileQuery.data]);
 
   const calendarQuery = useReportCalendar({
     profileId,
@@ -53,6 +77,40 @@ function ReportScreen({
 
   const dailyReport = normalizeDailyReport(dailyQuery.data, selectedDate);
 
+  useEffect(() => {
+    calendarOpacity.value = withTiming(1, { duration: 520 });
+    calendarTranslateY.value = withTiming(0, {
+      duration: 520,
+      easing: Easing.out(Easing.quad),
+    });
+  }, [calendarOpacity, calendarTranslateY]);
+
+  useEffect(() => {
+    const delay = hasAnimatedListOnMount.current ? 0 : 110;
+
+    hasAnimatedListOnMount.current = true;
+    listOpacity.value = 0;
+    listTranslateY.value = 14;
+    listOpacity.value = withDelay(delay, withTiming(1, { duration: 520 }));
+    listTranslateY.value = withDelay(
+      delay,
+      withTiming(0, {
+        duration: 560,
+        easing: Easing.out(Easing.cubic),
+      }),
+    );
+  }, [listOpacity, listTranslateY, selectedDate]);
+
+  const calendarAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: calendarOpacity.value,
+    transform: [{ translateY: calendarTranslateY.value }],
+  }));
+
+  const listAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: listOpacity.value,
+    transform: [{ translateY: listTranslateY.value }],
+  }));
+
   const handleChangeMonth = (offset: number) => {
     const nextDate = new Date(
       visibleMonth.year,
@@ -73,22 +131,13 @@ function ReportScreen({
 
   return (
     <View className="flex-1 bg-background-base">
-      <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
+      <AnimatedScrollView
+        className="flex-1"
+        showsVerticalScrollIndicator={false}
+      >
         <View className="px-6 pb-8 pt-12">
-          <View className="mb-8">
-            <Text className="font-extrabold text-3xl text-black">
-              자녀 리포트
-            </Text>
-            <Text className="mt-3 font-regular text-base leading-6 text-black/70">
-              달력에서 날짜를 고르면{'\n'}주간 리포트와 대화 리포트를 볼 수 있어요.
-            </Text>
-          </View>
-
           {selectedProfileQuery.isLoading ? (
-            <ReportStateCard
-              title="프로필 정보를 확인하고 있어요"
-              description="선택된 자녀 프로필을 불러오는 중이에요."
-            />
+            <ReportOverviewLoadingSkeleton />
           ) : selectedProfileQuery.isError ? (
             <ReportStateCard
               title="프로필을 불러오지 못했어요"
@@ -102,10 +151,7 @@ function ReportScreen({
               tone="error"
             />
           ) : calendarQuery.isLoading ? (
-            <ReportStateCard
-              title="리포트를 불러오고 있어요"
-              description="아이의 리포트 달력을 준비하는 중이에요."
-            />
+            <ReportOverviewLoadingSkeleton />
           ) : calendarQuery.isError ? (
             <ReportStateCard
               title="리포트를 불러오지 못했어요"
@@ -120,37 +166,47 @@ function ReportScreen({
             />
           ) : (
             <>
-              <ReportCalendar
-                days={calendar.days}
-                month={calendar.month}
-                selectedDate={selectedDate}
-                year={calendar.year}
-                onChangeMonth={handleChangeMonth}
-                onSelectDate={onChangeSelectedDate}
-              />
+              <Animated.View style={calendarAnimatedStyle}>
+                <ReportCalendar
+                  days={calendar.days}
+                  month={calendar.month}
+                  selectedDate={selectedDate}
+                  year={calendar.year}
+                  onChangeMonth={handleChangeMonth}
+                  onSelectDate={onChangeSelectedDate}
+                />
+              </Animated.View>
 
-              {dailyQuery.isLoading ? (
-                <ReportStateCard
-                  title="선택한 날짜를 확인하고 있어요"
-                  description="대화 리포트와 주간 리포트를 불러오는 중이에요."
-                />
-              ) : dailyQuery.isError ? (
-                <ReportStateCard
-                  title="날짜별 리포트를 불러오지 못했어요"
-                  description={getReportErrorMessage(dailyQuery.error)}
-                  tone="error"
-                />
-              ) : (
-                <ReportListSection
-                  report={dailyReport}
-                  onChatReportPress={onChatReportPress}
-                  onWeeklyReportPress={onWeeklyReportPress}
-                />
-              )}
+              <Animated.View style={listAnimatedStyle}>
+                {dailyQuery.isLoading ? (
+                  <ReportListSection
+                    report={dailyReport}
+                    status="loading"
+                    profileColorTone={profileColorTone}
+                    profileName={selectedProfileQuery.selectedProfile?.name}
+                    onChatReportPress={onChatReportPress}
+                    onWeeklyReportPress={onWeeklyReportPress}
+                  />
+                ) : dailyQuery.isError ? (
+                  <ReportStateCard
+                    title="날짜별 리포트를 불러오지 못했어요"
+                    description={getReportErrorMessage(dailyQuery.error)}
+                    tone="error"
+                  />
+                ) : (
+                  <ReportListSection
+                    report={dailyReport}
+                    profileColorTone={profileColorTone}
+                    profileName={selectedProfileQuery.selectedProfile?.name}
+                    onChatReportPress={onChatReportPress}
+                    onWeeklyReportPress={onWeeklyReportPress}
+                  />
+                )}
+              </Animated.View>
             </>
           )}
         </View>
-      </ScrollView>
+      </AnimatedScrollView>
     </View>
   );
 }
@@ -193,6 +249,12 @@ function normalizeDailyReport(
     dailyReports: Array.isArray(report.dailyReports) ? report.dailyReports : [],
     weeklyReport: report.weeklyReport ?? null,
   };
+}
+
+function getCardTone(index: number): ProfileColorTone {
+  const tones: ProfileColorTone[] = ['blue', 'yellow', 'pink', 'green'];
+
+  return tones[index % tones.length];
 }
 
 export default ReportScreen;

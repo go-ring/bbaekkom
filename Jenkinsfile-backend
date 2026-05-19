@@ -26,7 +26,7 @@ pipeline {
             steps {
                 updateGitlabCommitStatus name: 'jenkins-deploy', state: 'running'
                 echo "🚀 깃랩에서 소스 코드를 가져오는 중..."
-                git branch: 'master', credentialsId: "${GIT_CREDENTIAL_ID}", url: "${GIT_URL}"
+                checkout scm
             }
         }
 
@@ -79,22 +79,24 @@ pipeline {
                     sshagent(credentials: [BACKEND_SSH_CREDENTIAL_ID]) {
                         sh """
                         # 1. 원격 서버에 배포 폴더 구조 생성
-                        ssh -o StrictHostKeyChecking=no ${BACKEND_SERVER_USER}@${BACKEND_SERVER_IP} 'mkdir -p ${DEPLOY_PATH}/infra/nginx'
+                        ssh -o StrictHostKeyChecking=no ${BACKEND_SERVER_USER}@${BACKEND_SERVER_IP} 'mkdir -p ${DEPLOY_PATH}/infra/nginx ${DEPLOY_PATH}/infra/promtail'
 
                         # 2. 환경변수 파일 전송
                         scp -o StrictHostKeyChecking=no \$ENV_FILE ${BACKEND_SERVER_USER}@${BACKEND_SERVER_IP}:${DEPLOY_PATH}/.env
 
-                        # 3. Docker Compose 및 Nginx 설정 파일 전송
+                        # 3. Docker Compose, Nginx, Promtail 설정 파일 전송
                         scp -o StrictHostKeyChecking=no infra/docker-compose-backend.yml ${BACKEND_SERVER_USER}@${BACKEND_SERVER_IP}:${DEPLOY_PATH}/infra/
                         scp -o StrictHostKeyChecking=no infra/nginx/default.conf ${BACKEND_SERVER_USER}@${BACKEND_SERVER_IP}:${DEPLOY_PATH}/infra/nginx/
+                        scp -o StrictHostKeyChecking=no infra/promtail/config.yml ${BACKEND_SERVER_USER}@${BACKEND_SERVER_IP}:${DEPLOY_PATH}/infra/promtail/
+                        scp -o StrictHostKeyChecking=no infra/deploy-backend.sh ${BACKEND_SERVER_USER}@${BACKEND_SERVER_IP}:${DEPLOY_PATH}/infra/
+                        scp -o StrictHostKeyChecking=no infra/init-letsencrypt.sh ${BACKEND_SERVER_USER}@${BACKEND_SERVER_IP}:${DEPLOY_PATH}/infra/
 
                         # 4. 최신 이미지 Pull 및 컨테이너 재실행
                         ssh -o StrictHostKeyChecking=no ${BACKEND_SERVER_USER}@${BACKEND_SERVER_IP} '
                             cd ${DEPLOY_PATH}
                             export DOCKER_HUB_USERNAME=${DOCKER_HUB_CREDS_USR}
-                            docker pull ${DOCKER_HUB_CREDS_USR}/bbaekkom-backend:latest
-                            docker compose -f infra/docker-compose-backend.yml up -d
-                            docker image prune -f
+                            chmod +x infra/deploy-backend.sh
+                            ./infra/deploy-backend.sh
                         '
                         """
                     }
@@ -113,11 +115,11 @@ pipeline {
                             echo "헬스체크 중... (\$i/12)"
                             
                             # 1. Nginx 자체 헬스체크 확인
-                            NGINX_STATUS=\$(curl -s -o /dev/null -w "%{http_code}" http://localhost/health)
+                            NGINX_STATUS=\$(curl -s -o /dev/null -w "%{http_code}" https://${BACKEND_SERVER_IP}/health)
                             
                             # 2. 백엔드 API 응답 확인 (Nginx를 통해 백엔드에 도달하는지 확인)
                             # 백엔드가 아직 안 떴으면 Nginx가 502(Bad Gateway)를 반환함
-                            BACKEND_STATUS=\$(curl -s -o /dev/null -w "%{http_code}" http://localhost/api/actuator/health || echo '000')
+                            BACKEND_STATUS=\$(curl -s -o /dev/null -w "%{http_code}" https://${BACKEND_SERVER_IP}/api/actuator/health || echo '000')
 
                             if [ "\$NGINX_STATUS" = "200" ] && [ "\$BACKEND_STATUS" = "200" ]; then
                                 echo "✅ 서버 및 백엔드 정상 작동 확인!"

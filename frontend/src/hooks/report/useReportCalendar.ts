@@ -16,5 +16,7 @@ export function useReportCalendar({
         month,
       }),
     enabled: Boolean(profileId && year && month),
+    refetchOnMount: 'always',
+    staleTime: 0,
   });
 }

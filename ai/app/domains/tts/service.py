@@ -1,14 +1,18 @@
-import asyncio
 import base64
 import json
 import logging
+import re
+import time
 from functools import lru_cache
 
+from google.api_core import exceptions as google_exceptions
 from google.api_core.client_options import ClientOptions
 from google.cloud import texttospeech
 from google.oauth2 import service_account
 
+from app.core.concurrency import TTS_SEMAPHORE
 from app.core.config import settings
+from app.core.executors import run_tts
 from app.core.exceptions import TTSProviderException, TTSValidationException
 from app.domains.tts.schemas import (
     TtsAudioResponse,
@@ -22,6 +26,13 @@ logger = logging.getLogger(__name__)
 
 MAX_TTS_PROMPT_BYTES = 4000
 MAX_TTS_TOTAL_BYTES = 8000
+TTS_RATE_LIMIT_STATUS = 429
+TTS_SAFETY_BLOCK_STATUS = 400
+TTS_MAX_RETRIES = 2
+TTS_RETRY_INITIAL_DELAY_SECONDS = 0.8
+TTS_SAFETY_MAX_RETRIES = 1
+TTS_SAFETY_RETRY_DELAY_SECONDS = 0.4
+TTS_SUPPORT_CODE_PATTERN = re.compile(r"Support codes?:\s*([0-9]+)", re.IGNORECASE)
 
 
 async def synthesize_speech(request: TtsSynthesizeRequest) -> TtsSynthesizeResponse:
@@ -33,14 +44,37 @@ async def synthesize_speech(request: TtsSynthesizeRequest) -> TtsSynthesizeRespo
     voice_name = profile.voice_name
     style_prompt = profile.style_prompt
     _validate_input_size(text=text, prompt=style_prompt)
+    logger.info(
+        "TTS request payload - chat_session_id=%s voice_name=%s text=%s text_len=%s style_prompt=%s style_prompt_len=%s",
+        request.chat_session_id,
+        voice_name,
+        text,
+        len(text.encode("utf-8")),
+        style_prompt,
+        len(style_prompt.encode("utf-8")) if style_prompt else 0,
+    )
 
     try:
-        audio_content = await asyncio.to_thread(
-            _generate_tts_audio,
-            text=text,
-            voice_name=voice_name,
-            style_prompt=style_prompt,
-        )
+        queue_wait_started_at = time.perf_counter()
+        async with TTS_SEMAPHORE:
+            queue_wait_ms = int((time.perf_counter() - queue_wait_started_at) * 1000)
+            tts_started_at = time.perf_counter()
+            logger.info(
+                "TTS concurrency acquired - chat_session_id=%s queueWaitMs=%s",
+                request.chat_session_id,
+                queue_wait_ms,
+            )
+            audio_content = await run_tts(
+                _generate_tts_audio,
+                text=text,
+                voice_name=voice_name,
+                style_prompt=style_prompt,
+            )
+            logger.info(
+                "TTS synthesis completed - chat_session_id=%s elapsedMs=%s",
+                request.chat_session_id,
+                int((time.perf_counter() - tts_started_at) * 1000),
+            )
 
         return TtsSynthesizeResponse(
             status=200,
@@ -68,6 +102,79 @@ async def synthesize_speech(request: TtsSynthesizeRequest) -> TtsSynthesizeRespo
 
 
 def _generate_tts_audio(text: str, voice_name: str, style_prompt: str) -> str:
+    max_attempts = TTS_MAX_RETRIES + 1
+    safety_retry_count = 0
+    for attempt in range(1, max_attempts + 1):
+        try:
+            return _request_tts_audio(text=text, voice_name=voice_name, style_prompt=style_prompt)
+        except Exception as exc:
+            if _is_tts_safety_exception(exc):
+                support_code = _extract_tts_support_code(exc)
+                if safety_retry_count < TTS_SAFETY_MAX_RETRIES:
+                    safety_retry_count += 1
+                    logger.warning(
+                        "Cloud TTS safety block detected. Retrying original input - attempt=%s safetyRetry=%s voice=%s supportCode=%s detail=%s",
+                        attempt,
+                        safety_retry_count,
+                        voice_name,
+                        support_code,
+                        str(exc),
+                    )
+                    time.sleep(TTS_SAFETY_RETRY_DELAY_SECONDS)
+                    continue
+
+                logger.warning(
+                    "Cloud TTS safety block persisted - attempts=%s safetyRetries=%s voice=%s supportCode=%s detail=%s",
+                    attempt,
+                    safety_retry_count,
+                    voice_name,
+                    support_code,
+                    str(exc),
+                )
+                raise TTSProviderException(
+                    message="TTS 제공자가 입력 내용을 처리할 수 없어 음성 생성에 실패했습니다.",
+                    data={
+                        "detail": str(exc),
+                        "provider_status": TTS_SAFETY_BLOCK_STATUS,
+                        "retryable": False,
+                        "safety_blocked": True,
+                        "support_code": support_code,
+                        "attempts": attempt,
+                        "safety_retries": safety_retry_count,
+                    },
+                ) from exc
+
+            if not _is_retryable_tts_exception(exc):
+                raise
+            if attempt >= max_attempts:
+                logger.warning(
+                    "Cloud TTS rate limit exhausted - attempts=%s voice=%s detail=%s",
+                    attempt,
+                    voice_name,
+                    str(exc),
+                )
+                raise TTSProviderException(
+                    message="TTS 제공자 요청 한도를 초과했습니다. 잠시 후 다시 시도해주세요.",
+                    data={
+                        "detail": str(exc),
+                        "provider_status": TTS_RATE_LIMIT_STATUS,
+                        "retryable": True,
+                        "attempts": attempt,
+                    },
+                ) from exc
+
+            delay_seconds = _calculate_retry_delay_seconds(attempt)
+            logger.warning(
+                "Cloud TTS rate limit detected. Retrying - attempt=%s nextAttempt=%s delaySeconds=%.2f voice=%s",
+                attempt,
+                attempt + 1,
+                delay_seconds,
+                voice_name,
+            )
+            time.sleep(delay_seconds)
+
+
+def _request_tts_audio(text: str, voice_name: str, style_prompt: str) -> str:
     client = _build_text_to_speech_client()
     synthesis_input = texttospeech.SynthesisInput(text=text, prompt=style_prompt)
     voice = texttospeech.VoiceSelectionParams(
@@ -90,6 +197,43 @@ def _generate_tts_audio(text: str, voice_name: str, style_prompt: str) -> str:
         raise TTSProviderException(message="Cloud TTS 응답 음성 데이터가 비어 있습니다.")
 
     return base64.b64encode(response.audio_content).decode("utf-8")
+
+
+def _is_retryable_tts_exception(exc: Exception) -> bool:
+    if isinstance(exc, google_exceptions.ResourceExhausted):
+        return True
+
+    status_code = getattr(exc, "code", None)
+    if callable(status_code):
+        status_code = status_code()
+    if status_code == TTS_RATE_LIMIT_STATUS:
+        return True
+
+    message = str(exc).lower()
+    return "429" in message or "resource exhausted" in message
+
+
+def _is_tts_safety_exception(exc: Exception) -> bool:
+    if not isinstance(exc, google_exceptions.InvalidArgument):
+        return False
+
+    message = str(exc).lower()
+    return (
+        "usage guidelines" in message
+        or "violates vertex ai" in message
+        or "support codes" in message
+    )
+
+
+def _extract_tts_support_code(exc: Exception) -> str | None:
+    match = TTS_SUPPORT_CODE_PATTERN.search(str(exc))
+    if not match:
+        return None
+    return match.group(1)
+
+
+def _calculate_retry_delay_seconds(attempt: int) -> float:
+    return TTS_RETRY_INITIAL_DELAY_SECONDS * (2 ** (attempt - 1))
 
 
 @lru_cache(maxsize=1)

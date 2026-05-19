@@ -31,10 +31,47 @@ public interface ChatSessionRepository extends JpaRepository<ChatSession, Long> 
             Pageable pageable);
 
     @Query("SELECT cs FROM ChatSession cs " +
+           "JOIN FETCH cs.character c " +
+           "WHERE c.profile.id = :profileId " +
+           "AND cs.isActive = true")
+    List<ChatSession> findActiveSessionsByProfileId(@Param("profileId") Long profileId);
+
+    @Query("SELECT cs FROM ChatSession cs " +
            "JOIN cs.character c " +
            "WHERE c.profile.id = :profileId " +
            "AND cs.startedAt >= :startDate AND cs.startedAt < :endDate")
     List<ChatSession> findByProfileIdAndDateRange(
+            @Param("profileId") Long profileId,
+            @Param("startDate") LocalDateTime startDate,
+            @Param("endDate") LocalDateTime endDate);
+
+    @Query("SELECT cs FROM ChatSession cs " +
+           "JOIN cs.character c " +
+           "WHERE c.profile.id = :profileId " +
+           "AND cs.startedAt >= :startDate AND cs.startedAt < :endDate " +
+           "AND cs.isActive = false " +
+           "AND cs.endedAt IS NOT NULL " +
+           "AND cs.conversationSummary IS NOT NULL")
+    List<ChatSession> findReportableSessionsByProfileIdAndDateRange(
+            @Param("profileId") Long profileId,
+            @Param("startDate") LocalDateTime startDate,
+            @Param("endDate") LocalDateTime endDate);
+
+    @Query("""
+            SELECT cs
+            FROM ChatSession cs
+            JOIN FETCH cs.character c
+            JOIN FETCH c.faceStyle fs
+            JOIN FETCH fs.personality pe
+            JOIN FETCH c.profile p
+            WHERE p.id = :profileId
+            AND cs.isActive = false
+            AND cs.endedAt IS NOT NULL
+            AND cs.endedAt >= :startDate
+            AND cs.endedAt < :endDate
+            ORDER BY cs.endedAt ASC, cs.id ASC
+            """)
+    List<ChatSession> findEndedSessionsByProfileIdAndEndedAtRange(
             @Param("profileId") Long profileId,
             @Param("startDate") LocalDateTime startDate,
             @Param("endDate") LocalDateTime endDate);

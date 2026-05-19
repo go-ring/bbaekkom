@@ -12,4 +12,16 @@ public class DailyReportDto {
     private final int dailyReportCount;
     private final List<String> dailyChatSessionIds;
     private final Long weeklyReportId;
+
+    public static DailyReportDto from(
+            LocalDate date,
+            List<String> dailyChatSessionIds,
+            Long weeklyReportId) {
+        return DailyReportDto.builder()
+                .date(date)
+                .dailyReportCount(dailyChatSessionIds.size())
+                .dailyChatSessionIds(dailyChatSessionIds)
+                .weeklyReportId(weeklyReportId)
+                .build();
+    }
 }

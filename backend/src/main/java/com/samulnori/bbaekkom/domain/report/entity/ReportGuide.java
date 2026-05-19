@@ -42,5 +42,11 @@ public class ReportGuide {
     @Column(nullable = false, columnDefinition = "json")
     private ReportGuideContentDto content;
 
-
+    public static ReportGuide create(Report report, Category category, ReportGuideContentDto content) {
+        ReportGuide reportGuide = new ReportGuide();
+        reportGuide.report = report;
+        reportGuide.category = category;
+        reportGuide.content = content;
+        return reportGuide;
+    }
 }

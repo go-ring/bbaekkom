@@ -1,0 +1,38 @@
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  # Loki 서버로 로그 전송
+  - url: ${MONITORING_SERVER_URL}/loki/api/v1/push
+
+scrape_configs:
+  - job_name: system
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: varlogs
+          __path__: /var/log/*log
+
+  # Docker 컨테이너 로그 수집 설정
+  - job_name: docker
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 5s
+    relabel_configs:
+      - source_labels: ["__meta_docker_container_name"]
+        regex: "/(.*)"
+        target_label: "container"
+      # 컨테이너 이름에 blue나 green이 들어가면 공통 앱 이름표(app=bbaekkom-backend)를 하나 더 붙여줌
+      - source_labels: ["__meta_docker_container_name"]
+        regex: "/(bbaekkom-backend)-(blue|green)-prod"
+        target_label: "app"
+        replacement: "$1"
+      - source_labels: ["__meta_docker_container_log_stream"]
+        target_label: "logstream"
+      - source_labels: ["__meta_docker_image_name"]
+        target_label: "image"

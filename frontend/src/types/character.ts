@@ -1,7 +1,8 @@
 export type CharacterSummary = {
   characterId: number;
-  characterName: string;
+  characterName: string | null;
   characterImageUrl: string | null;
+  objectName?: string | null;
   thumbnailImageUrl?: string | null;
 };
 
@@ -69,6 +70,7 @@ export type CharacterBaseImage = {
 export type CharacterPersonality = {
   personalityId: number;
   personalityName: string;
+  personalityDisplayName?: string;
 };
 
 export type CharacterDetail = CharacterSummary & {
@@ -112,6 +114,14 @@ export type GetCharacterDetailParams = {
 export type DeleteCharacterParams = GetCharacterDetailParams;
 
 export type DeleteCharacterResult = null;
+
+export type CharacterCreationLimit = {
+  dailyLimit: number;
+  usedCount: number;
+  remainingCount: number;
+  canCreate: boolean;
+  resetAt: string;
+};
 
 export type ObjectCandidateBoundingBox = {
   x: number;
