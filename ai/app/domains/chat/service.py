@@ -28,6 +28,7 @@ from app.domains.chat.repository import (
 )
 from app.domains.chat.schemas import (
     Animation,
+    BedtimeContext,
     ChatMessageProcessAiData,
     Emotion,
     ChatMessageProcessData,
@@ -87,9 +88,12 @@ async def process_chat_message(
     file: UploadFile,
     is_interrupted: bool,
     smart_things_context: SmartThingsContext | None = None,
+    bedtime_context: BedtimeContext | None = None,
 ) -> ChatMessageProcessResponse:
     if smart_things_context is None:
         smart_things_context = SmartThingsContext()
+    if bedtime_context is None:
+        bedtime_context = BedtimeContext()
     pipeline_start_time = time.perf_counter()
     context = await _require_chat_session_context(redis_client, chat_session_id)
     wav_path = await save_upload_to_temp_wav(file)
@@ -111,6 +115,7 @@ async def process_chat_message(
             chat_session_id=chat_session_id,
             user_text=user_text,
             smart_things_context=smart_things_context,
+            bedtime_context=bedtime_context,
         )
 
         tts_start_time = time.perf_counter()
@@ -342,6 +347,15 @@ def parse_smart_things_context(raw: str | None) -> SmartThingsContext:
         return SmartThingsContext()
     try:
         return SmartThingsContext.model_validate_json(raw)
+    except Exception as exc:
+        raise ChatSmartThingsParseException(raw=raw) from exc
+
+
+def parse_bedtime_context(raw: str | None) -> BedtimeContext:
+    if not raw:
+        return BedtimeContext()
+    try:
+        return BedtimeContext.model_validate_json(raw)
     except Exception as exc:
         raise ChatSmartThingsParseException(raw=raw) from exc
     

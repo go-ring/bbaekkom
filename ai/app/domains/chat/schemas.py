@@ -82,6 +82,13 @@ class SmartThingsContext(BaseModel):
     devices: list[SmartThingsDeviceContext] = Field(default_factory=list)
 
 
+class BedtimeContext(BaseModel):
+    configured: bool = False
+    time: str | None = None
+    is_after_bedtime: bool = False
+    minutes_until_bedtime: int | None = None
+
+
 class ChatSessionPayload(BaseModel):
     chat_session_id: int
     requested_timer_minutes: int
@@ -272,4 +279,5 @@ class ChatPromptContext(BaseModel):
     retrieved_relevant_messages: list[ChatPromptMessage] = Field(default_factory=list)
     recent_chat_sessions: list[ChatPromptRecentSession] = Field(default_factory=list)
     smart_things_context: SmartThingsContext | None = None
+    bedtime_context: BedtimeContext | None = None
     user_text: str

@@ -31,6 +31,7 @@ from app.domains.chat.repository import (
 )
 from app.domains.chat.schemas import (
     Animation,
+    BedtimeContext,
     ChatGenerationMetrics,
     ChatGenerationResult,
     ChatPromptContext,
@@ -211,6 +212,7 @@ async def generate_chat_reply(
     chat_session_id: int,
     user_text: str,
     smart_things_context: SmartThingsContext | None = None,
+    bedtime_context: BedtimeContext | None = None,
 ) -> ChatGenerationResult:
     text_generation_start_time = time.perf_counter()
     prompt_build_result = await build_prompt_context(
@@ -219,6 +221,7 @@ async def generate_chat_reply(
         chat_session_id=chat_session_id,
         user_text=user_text,
         smart_things_context=smart_things_context,
+        bedtime_context=bedtime_context,
     )
     prompt_context = prompt_build_result.context
 
@@ -307,6 +310,7 @@ async def build_prompt_context(
     chat_session_id: int,
     user_text: str,
     smart_things_context: SmartThingsContext | None = None,
+    bedtime_context: BedtimeContext | None = None,
 ) -> ChatPromptBuildResult:
     session_context = await find_chat_session_context(redis_client, chat_session_id)
     if session_context is None:
@@ -367,6 +371,7 @@ async def build_prompt_context(
                 _to_prompt_recent_session(session) for session in recent_sessions
             ],
             smart_things_context=smart_things_context,
+            bedtime_context=bedtime_context,
             user_text=user_text,
         ),
         embedding_latency_ms=embedding_latency_ms,
@@ -482,9 +487,11 @@ def _log_llm_request_summary(
 
 def _build_user_payload(context: ChatPromptContext) -> dict[str, Any]:
     development_level = context.profile.development_level
+    bedtime = context.bedtime_context or BedtimeContext()
     return {
         "current_time": context.current_time.isoformat(),
         "remaining_time_seconds": context.remaining_time_seconds,
+        "bedtime": bedtime.model_dump(mode="json"),
         "profile": {
             "name": context.profile.name,
             "birth_date": context.profile.birth_date.isoformat(),
