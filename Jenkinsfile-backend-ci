@@ -1,10 +1,11 @@
-// MR(Merge Request) 빌드 검증 전용 파이프라인
-// Docker 이미지 빌드/푸시 및 배포는 수행하지 않습니다.
+// MR(Merge Request) 백엔드 CI 파이프라인입니다.
+// Jenkins는 GitLab에 jenkins-ci 상태를 전송하고, Gradle 빌드는 develop 대상 MR에서만 실행합니다.
 pipeline {
     agent any
 
     options {
         gitLabConnection('bbaekkom-gitlab')
+        gitlabBuilds(builds: ['jenkins-ci'])
     }
 
     environment {
@@ -13,31 +14,30 @@ pipeline {
     }
 
     stages {
-        stage('1. Git Checkout') {
+        stage('1. Jenkins CI') {
             steps {
-                // 파이프라인 시작을 GitLab에 알림 → MR에 "실행 중" 표시
-                updateGitlabCommitStatus name: 'jenkins-ci', state: 'running'
-                echo "🚀 MR 소스 브랜치 체크아웃: ${env.gitlabSourceBranch}"
-                git branch: env.gitlabSourceBranch ?: 'develop',
-                    credentialsId: "${GIT_CREDENTIAL_ID}",
-                    url: "${GIT_URL}"
-            }
-        }
+                gitlabCommitStatus(name: 'jenkins-ci') {
+                    script {
+                        echo "MR 소스 브랜치: ${env.gitlabSourceBranch}"
+                        echo "MR 대상 브랜치: ${env.gitlabTargetBranch}"
 
-        stage('2. Backend Build Check') {
-            when {
-                expression {
-                    return env.gitlabTargetBranch == 'develop'
-                }
-            }
-            steps {
-                dir('backend') {
-                    echo "============================================="
-                    echo "🛠️ [Backend] Gradle 빌드 검증 시작"
-                    echo "============================================="
-                    sh 'chmod +x ./gradlew'
-                    sh './gradlew build -x test'
-                    echo "✅ 빌드 성공!"
+                        git branch: env.gitlabSourceBranch ?: 'develop',
+                            credentialsId: "${GIT_CREDENTIAL_ID}",
+                            url: "${GIT_URL}"
+
+                        if (env.gitlabTargetBranch == 'develop') {
+                            dir('backend') {
+                                echo "============================================="
+                                echo "[Backend] Gradle 빌드 검증 시작"
+                                echo "============================================="
+                                sh 'chmod +x ./gradlew'
+                                sh './gradlew build -x test'
+                                echo "Backend 빌드 검증 완료"
+                            }
+                        } else {
+                            echo "대상 브랜치가 develop이 아니므로 Backend 빌드를 건너뜁니다: ${env.gitlabTargetBranch}"
+                        }
+                    }
                 }
             }
         }
@@ -45,16 +45,14 @@ pipeline {
 
     post {
         always {
-            echo "🧹 워크스페이스 정리"
+            echo "워크스페이스를 정리합니다"
             cleanWs()
         }
         success {
-            echo "🎉 [SUCCESS] MR 빌드 검증 통과!"
-            updateGitlabCommitStatus name: 'jenkins-ci', state: 'success'
+            echo "[SUCCESS] Jenkins CI가 완료되었습니다"
         }
         failure {
-            echo "🚨 [FAILURE] 빌드 실패! MR을 확인해주세요."
-            updateGitlabCommitStatus name: 'jenkins-ci', state: 'failed'
+            echo "[FAILURE] Jenkins CI가 실패했습니다"
         }
     }
 }
