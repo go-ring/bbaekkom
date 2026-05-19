@@ -96,6 +96,7 @@ export type ConversationState = {
   chatSessionId: string | null;
   character: CharacterDetail | null;
   requestedTimerMinutes: number | null;
+  sleepTime: string | null;
   startedAt: number | null;
   currentEmotion: string | null;
   smartThingsReadiness: SmartThingsReadiness | null;
@@ -115,6 +116,7 @@ export type ConversationState = {
     chatSessionId: string,
     character?: CharacterDetail | null,
     requestedTimerMinutes?: number | null,
+    sleepTime?: string | null,
     startedAt?: number | null,
     smartThingsReadiness?: SmartThingsReadiness | null,
   ) => void;
@@ -151,6 +153,7 @@ export type SendConversationMessageParams = {
   audioUri: string;
   isInterrupted: boolean;
   smartThingsAvailable?: boolean;
+  sleepTime?: string | null;
   accessToken?: string | null;
 };
 

@@ -40,6 +40,7 @@ type ConversationStartRequest = {
   character: CharacterDetail;
   profileId: number;
   requestedTimerMinutes: number;
+  sleepTime: string | null;
 };
 
 function CharacterCollectionScreen({
@@ -74,6 +75,7 @@ function CharacterCollectionScreen({
   const [characterNameErrorMessage, setCharacterNameErrorMessage] =
     useState('');
   const [timerMinutes, setTimerMinutes] = useState(DEFAULT_TIMER_MINUTES);
+  const [sleepTime, setSleepTime] = useState<string | null>(null);
   const [conversationStartRequest, setConversationStartRequest] =
     useState<ConversationStartRequest | null>(null);
   const deletedCharacterIdRef = useRef<number | null>(null);
@@ -500,6 +502,7 @@ function CharacterCollectionScreen({
       character: selectedCharacterQuery.data,
       profileId: selectedProfileId,
       requestedTimerMinutes: timerMinutes,
+      sleepTime,
     });
   };
 
@@ -523,6 +526,7 @@ function CharacterCollectionScreen({
         onReady={completeConversationStart}
         profileId={conversationStartRequest.profileId}
         requestedTimerMinutes={conversationStartRequest.requestedTimerMinutes}
+        sleepTime={conversationStartRequest.sleepTime}
       />
     );
   }
@@ -627,7 +631,9 @@ function CharacterCollectionScreen({
       <TimerModal
         minutes={timerMinutes}
         onChangeMinutes={setTimerMinutes}
+        onChangeSleepTime={setSleepTime}
         onClose={() => setIsTimerModalVisible(false)}
+        sleepTime={sleepTime}
         visible={isTimerModalVisible}
       />
     </View>

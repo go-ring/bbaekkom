@@ -43,6 +43,7 @@ type ConversationLoadingScreenProps = {
   onReady?: () => void;
   profileId?: number;
   requestedTimerMinutes?: number;
+  sleepTime?: string | null;
 };
 
 type ConversationStoreSnapshot = ReturnType<
@@ -84,6 +85,7 @@ function ConversationLoadingScreen({
   onReady,
   profileId,
   requestedTimerMinutes,
+  sleepTime = null,
 }: ConversationLoadingScreenProps) {
   const accessToken = useAuthStore((state) => state.accessToken);
   const { startMonitoring, stopMonitoring } = useVADRecorder();
@@ -195,6 +197,7 @@ function ConversationLoadingScreen({
       profileId,
       characterId,
       requestedTimerMinutes,
+      sleepTime ?? 'none',
       retryKey,
     ].join(':');
 
@@ -258,6 +261,7 @@ function ConversationLoadingScreen({
           conversation.chatSessionId,
           conversation.character,
           requestedTimerMinutes,
+          sleepTime,
           Date.now(),
           conversation.smartThings,
         );
@@ -416,6 +420,7 @@ function ConversationLoadingScreen({
     setConversation,
     setConversationCharacter,
     setConversationErrorMessage,
+    sleepTime,
     burstProgress,
     skyProgress,
     startMonitoring,

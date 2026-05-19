@@ -15,6 +15,7 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
+import Svg, { Circle, Path } from 'react-native-svg';
 
 import type {
   CharacterDetail,
@@ -391,17 +392,54 @@ function CharacterModePanel({
             </Text>
           </Pressable>
           <Pressable
+            accessibilityLabel={`대화 시간 ${timerMinutes}분 설정`}
             accessibilityRole="button"
-            className="min-w-16 rounded-2xl bg-primary px-3 py-3 shadow-sm"
+            className="h-12 w-12 items-center justify-center rounded-2xl bg-primary shadow-sm"
             onPress={onTimerPress}
           >
-            <Text className="text-center font-cafe text-xs text-black">
-              {timerMinutes}분
-            </Text>
+            <TimerIcon />
           </Pressable>
         </View>
       </View>
     </View>
+  );
+}
+
+function TimerIcon() {
+  return (
+    <Svg height={24} viewBox="0 0 24 24" width={24}>
+      <Circle
+        cx={12}
+        cy={13}
+        fill="none"
+        r={7}
+        stroke="#111111"
+        strokeLinecap="round"
+        strokeWidth={2}
+      />
+      <Path
+        d="M12 9V13L15 15"
+        fill="none"
+        stroke="#111111"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={2}
+      />
+      <Path
+        d="M9 3H15"
+        fill="none"
+        stroke="#111111"
+        strokeLinecap="round"
+        strokeWidth={2}
+      />
+      <Path
+        d="M12 3V6"
+        fill="none"
+        stroke="#111111"
+        strokeLinecap="round"
+        strokeWidth={2}
+      />
+    </Svg>
   );
 }
 

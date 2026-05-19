@@ -200,6 +200,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
   const requestedTimerMinutes = useConversationStore(
     (state) => state.requestedTimerMinutes,
   );
+  const sleepTime = useConversationStore((state) => state.sleepTime);
   const startedAt = useConversationStore((state) => state.startedAt);
   const currentEmotion = useConversationStore((state) => state.currentEmotion);
   const smartThingsReadiness = useConversationStore(
@@ -931,6 +932,7 @@ function ConversationScreen({ navigate }: ConversationScreenProps) {
           isInterrupted: isAwaitingAiResponseRef.current,
           smartThingsAvailable:
             smartThingsReadiness?.commandAvailable === true,
+          sleepTime,
           accessToken,
         });
         if (isEndingConversationRef.current) {
