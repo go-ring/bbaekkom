@@ -3,10 +3,8 @@ spring:
     activate:
       on-profile: prod
 
-  # JPA & Hibernate 운영 환경 설정
   jpa:
     hibernate:
-      # validate를 통해 DB 스키마와 엔티티가 일치하는지만 검증
       ddl-auto: validate
     show-sql: false
     properties:
@@ -14,15 +12,33 @@ spring:
         format_sql: false
         highlight_sql: false
 
-  # Flyway 설정
+  datasource:
+    hikari:
+      maximum-pool-size: ${HIKARI_MAX_POOL_SIZE:5}
+      minimum-idle: ${HIKARI_MIN_IDLE:5}
+      connection-timeout: ${HIKARI_CONNECTION_TIMEOUT_MS:3000}
+      leak-detection-threshold: ${HIKARI_LEAK_DETECTION_THRESHOLD_MS:10000}
+
   flyway:
     locations: classpath:db/migration
 
-# 로깅 레벨
+management:
+  health:
+    db:
+      enabled: false
+
 logging:
   level:
     root: INFO
     org.springframework.web: INFO
     org.hibernate.SQL: ERROR
+    org.hibernate.orm.jdbc.bind: ERROR
     org.hibernate.type.descriptor.sql.BasicBinder: ERROR
-    com.samulnori.bbaekkom: INFO
+    com.samulnori.bbaekkom: DEBUG
+
+app:
+  logging:
+    method:
+      enabled: true
+      log-start: true
+      slow-threshold-ms: 1000

@@ -47,7 +47,9 @@ function Button({
                 : ACTIVE_CLASS_NAMES[tone]
           }`}
         >
-          <Text className={`font-extrabold text-base ${disabled ? 'text-white' : 'text-black'}`}>
+          <Text
+            className={`font-extrabold text-lg ${disabled ? 'text-white' : 'text-black'}`}
+          >
             {label}
           </Text>
         </View>

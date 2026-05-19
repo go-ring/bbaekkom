@@ -11,9 +11,12 @@ import requests
 from fastapi import UploadFile
 from PIL import Image, UnidentifiedImageError
 
+from app.core.concurrency import CHARACTER_PERSONA_SEMAPHORE
 from app.core.config import settings
+from app.core.executors import run_external_api
 from app.core.exceptions import LLMException, ValidationException
 from app.domains.character_persona.prompts import (
+    AvailableVoiceType,
     CHARACTER_PERSONA_SYSTEM_PROMPT,
     build_character_persona_user_prompt,
 )
@@ -39,7 +42,46 @@ LLM_IMAGE_JPEG_QUALITY = 85
 MAX_GMS_RESPONSE_BYTES = 2 * 1024 * 1024
 GMS_REQUEST_TIMEOUT_SECONDS = 90.0
 CHARACTER_PERSONA_MODEL = "gemini-2.5-pro"
+GMS_RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+GMS_MAX_ATTEMPTS = 2
+GMS_RETRY_DELAY_SECONDS = 3
 JSON_CODE_BLOCK_PATTERN = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
+GENERIC_OBJECT_NAMES = {"object", "객체", "사물", "물건"}
+OBJECT_NAME_NOISE_WORDS = {
+    "귀여운",
+    "예쁜",
+    "작은",
+    "큰",
+    "둥근",
+    "말랑한",
+    "부드러운",
+    "포근한",
+    "사랑스러운",
+    "깜찍한",
+    "멋진",
+    "하얀",
+    "흰",
+    "검은",
+    "까만",
+    "빨간",
+    "파란",
+    "노란",
+    "초록",
+    "분홍",
+    "분홍색",
+    "핑크",
+    "핑크색",
+    "보라",
+    "보라색",
+    "갈색",
+    "회색",
+    "캐릭터",
+    "친구",
+    "요정",
+    "마법",
+    "아기",
+}
+OBJECT_NAME_SUFFIX_NOISE_WORDS = ("친구", "캐릭터", "요정")
 
 
 @dataclass(frozen=True)
@@ -83,13 +125,29 @@ async def generate_character_persona_data(
 ) -> CharacterPersonaData:
     _validate_request(request)
 
-    available_voice_types = sorted(VOICE_PROFILES.keys())
+    available_voice_options = _build_available_voice_options()
     llm_json = await _request_character_persona(
         request=request,
         image=uploaded_image,
-        available_voice_types=available_voice_types,
+        available_voice_types=available_voice_options,
     )
-    return _parse_character_persona(llm_json, request, available_voice_types)
+    return _parse_character_persona(llm_json, request, _extract_available_voice_type_names(available_voice_options))
+
+
+def _build_available_voice_options() -> list[AvailableVoiceType]:
+    return [
+        {
+            "voiceType": profile.voice_type,
+            "stylePrompt": profile.style_prompt,
+        }
+        for profile in sorted(VOICE_PROFILES.values(), key=lambda item: item.voice_type)
+    ]
+
+
+def _extract_available_voice_type_names(
+    available_voice_types: list[AvailableVoiceType],
+) -> list[str]:
+    return [option["voiceType"] for option in available_voice_types]
 
 
 def _validate_request(request: CharacterPersonaGenerateRequest) -> None:
@@ -166,7 +224,7 @@ def _prepare_required_cutout_image(
 async def _request_character_persona(
     request: CharacterPersonaGenerateRequest,
     image: UploadedCutoutImage,
-    available_voice_types: list[str],
+    available_voice_types: list[AvailableVoiceType],
 ) -> dict[str, Any]:
     if not settings.gms_key:
         raise LLMException(message="GMS API key is not configured.")
@@ -208,7 +266,7 @@ async def _request_character_persona(
 def _build_gemini_persona_payload(
     request: CharacterPersonaGenerateRequest,
     image: UploadedCutoutImage,
-    available_voice_types: list[str],
+    available_voice_types: list[AvailableVoiceType],
 ) -> dict[str, Any]:
     encoded_image = base64.b64encode(image.content).decode("utf-8")
     text_prompt = "\n\n".join(
@@ -299,7 +357,35 @@ async def _post_to_gms(payload: dict[str, Any]) -> dict[str, Any]:
         bool(payload.get("contents")),
     )
 
-    body_text = await asyncio.to_thread(_send_gms_request, body)
+    for attempt in range(1, GMS_MAX_ATTEMPTS + 1):
+        try:
+            queue_wait_started_at = asyncio.get_running_loop().time()
+            async with CHARACTER_PERSONA_SEMAPHORE:
+                queue_wait_ms = int((asyncio.get_running_loop().time() - queue_wait_started_at) * 1000)
+                request_started_at = asyncio.get_running_loop().time()
+                logger.info(
+                    "Character persona concurrency acquired - queueWaitMs=%s",
+                    queue_wait_ms,
+                )
+                body_text = await run_external_api(_send_gms_request, body)
+                logger.info(
+                    "Character persona external call completed - elapsedMs=%s",
+                    int((asyncio.get_running_loop().time() - request_started_at) * 1000),
+                )
+            break
+        except LLMException as error:
+            status_code = (error.data or {}).get("status_code")
+            if attempt >= GMS_MAX_ATTEMPTS or status_code not in GMS_RETRYABLE_STATUS_CODES:
+                raise
+
+            logger.warning(
+                "Retrying character persona GMS request after transient error. attempt=%s/%s status=%s delay=%ss",
+                attempt,
+                GMS_MAX_ATTEMPTS,
+                status_code,
+                GMS_RETRY_DELAY_SECONDS,
+            )
+            await asyncio.sleep(GMS_RETRY_DELAY_SECONDS)
 
     try:
         return json.loads(body_text)
@@ -476,7 +562,10 @@ def _parse_character_persona(
         raise LLMException(message="Character persona response is missing character object.")
 
     personality = _resolve_personality(character.get("personality"), request)
-    object_name = _read_required_text(character, "objectName", max_length=50)
+    object_name = _normalize_object_name(
+        _read_required_text(character, "objectName", max_length=50),
+        fallback=request.object_name,
+    )
     speaking_style = _read_required_text(character, "speakingStyle", max_length=50)
     voice_type = _read_required_text(character, "voiceType", max_length=100)
 
@@ -562,3 +651,29 @@ def _read_required_text(source: dict[str, Any], field_name: str, max_length: int
         )
 
     return text
+
+
+def _normalize_object_name(object_name: str, fallback: str | None) -> str:
+    normalized = object_name.strip().strip("\"'`“”‘’")
+    normalized = re.sub(r"[\[\]{}()（）]", " ", normalized)
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+
+    tokens = [
+        token
+        for token in normalized.split(" ")
+        if token and token not in OBJECT_NAME_NOISE_WORDS
+    ]
+    normalized = " ".join(tokens).strip()
+
+    for suffix in OBJECT_NAME_SUFFIX_NOISE_WORDS:
+        normalized = re.sub(rf"\s*{re.escape(suffix)}$", "", normalized).strip()
+
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    if normalized and normalized.lower() not in GENERIC_OBJECT_NAMES:
+        return normalized[:50]
+
+    fallback_name = (fallback or "").strip()
+    if fallback_name and fallback_name.lower() not in GENERIC_OBJECT_NAMES:
+        return fallback_name[:50]
+
+    return object_name.strip()[:50]

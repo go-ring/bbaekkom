@@ -3,6 +3,7 @@ package com.samulnori.bbaekkom.config;
 import com.samulnori.bbaekkom.common.exception.ErrorCode;
 import com.samulnori.bbaekkom.common.security.JwtAuthenticationFilter;
 import com.samulnori.bbaekkom.common.util.ErrorUtils;
+import jakarta.servlet.DispatcherType;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
@@ -58,16 +59,20 @@ public class SecurityConfig {
                 // 엔드포인트별 인가(Authorization) 정책
                 // TODO: JWT 구현 완료 후 각 도메인 담당자가 해당 경로의 권한을 세분화해야 합니다.
                 .authorizeHttpRequests(auth -> auth
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                         .requestMatchers("/api/v1/profiles/*/characters/**").authenticated()
                         .requestMatchers("/api/v1/profiles/*/chats/**").authenticated()
                         .requestMatchers("/api/v1/profiles/*/objects/**").authenticated()
                         // 소셜 로그인, 토큰 재발급은 인증 없이 접근 가능
                         .requestMatchers("/api/v1/auth/login").permitAll()
                         .requestMatchers("/api/v1/auth/token/refresh").permitAll()
+                        .requestMatchers("/ws/v1/**").permitAll()
+                        .requestMatchers("/api/v1/smartthings/callback").permitAll()
                         // 로그아웃은 유효한 Access Token 필요
                         .requestMatchers("/api/v1/auth/logout").authenticated()
                         // 회원(User) API
                         .requestMatchers("/api/v1/users/**").authenticated()
+                        .requestMatchers("/api/v1/smartthings/**").authenticated()
                         // 보고서(Report) API
                         .requestMatchers("/api/v1/profiles/*/reports/**").authenticated()
                         .requestMatchers("/api/v1/reports/**").authenticated()
@@ -75,8 +80,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/profiles/**").permitAll()
                         // 캐릭터(Character) API
                         .requestMatchers("/api/v1/characters/**").permitAll()
-                        // Actuator Health Check
-                        .requestMatchers("/api/actuator/health").permitAll()
+                        // Actuator Health Check 및 Prometheus 지표 수집 엔드포인트는 인증 없이 접근 허용
+                        .requestMatchers("/api/actuator/health", "/api/actuator/prometheus").permitAll()
                         // 위에 명시되지 않은 나머지 요청은 인증 필요
                         .anyRequest().authenticated())
                 // JWT 필터를 UsernamePasswordAuthenticationFilter 앞에 삽입

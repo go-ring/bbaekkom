@@ -1,4 +1,8 @@
 import type { CharacterDetail } from './character';
+import type {
+  SmartThingsConversationCommand,
+  SmartThingsReadiness,
+} from './smartthings';
 
 export type ChatSseEventName = 'init' | 'conversation' | 'end';
 
@@ -37,6 +41,26 @@ export type ChatConversationCompletedEvent = {
     emotion: string;
     animation: string;
     tts: ChatConversationTts | null;
+    smartThingsCommands?: SmartThingsConversationCommand[];
+  };
+};
+
+export type ChatConversationTransientEvent = {
+  type: 'AI_MESSAGE_TRANSIENT';
+  chatSessionId: string;
+  user: null;
+  system: {
+    messageId: null;
+    senderType: 'SYSTEM' | string;
+    content: string;
+    isInterrupted: boolean | null;
+    createdAt: string;
+    displayText: string;
+    ttsText: string;
+    emotion: string;
+    animation: string;
+    tts: ChatConversationTts | null;
+    smartThingsCommands?: SmartThingsConversationCommand[];
   };
 };
 
@@ -49,12 +73,14 @@ export type ChatConversationFailedEvent = {
 
 export type ChatConversationEvent =
   | ChatConversationCompletedEvent
+  | ChatConversationTransientEvent
   | ChatConversationFailedEvent;
 
 export type ConversationConnectionStatus =
   | 'idle'
   | 'connecting'
   | 'connected'
+  | 'reconnecting'
   | 'disconnected'
   | 'error';
 
@@ -69,7 +95,11 @@ export type ConversationState = {
   profileId: number | null;
   chatSessionId: string | null;
   character: CharacterDetail | null;
+  requestedTimerMinutes: number | null;
+  sleepTime: string | null;
+  startedAt: number | null;
   currentEmotion: string | null;
+  smartThingsReadiness: SmartThingsReadiness | null;
   connectionStatus: ConversationConnectionStatus;
   messages: ConversationMessage[];
   errorMessage: string | null;
@@ -77,6 +107,7 @@ export type ConversationState = {
     user: ConversationMessage,
     system: ConversationMessage,
   ) => void;
+  addConversationMessages: (messages: ConversationMessage[]) => void;
   clearChatSessionId: () => void;
   resetConversation: () => void;
   setConnectionStatus: (connectionStatus: ConversationConnectionStatus) => void;
@@ -84,6 +115,10 @@ export type ConversationState = {
     profileId: number,
     chatSessionId: string,
     character?: CharacterDetail | null,
+    requestedTimerMinutes?: number | null,
+    sleepTime?: string | null,
+    startedAt?: number | null,
+    smartThingsReadiness?: SmartThingsReadiness | null,
   ) => void;
   setConversationCharacter: (character: CharacterDetail | null) => void;
   setCurrentEmotion: (emotion: string | null) => void;
@@ -103,10 +138,13 @@ export type SubscribeConversationParams = {
   onConversation?: (data: ChatConversationEvent) => void;
   onEnd?: (data: ChatSseEndEvent) => void;
   onError?: (error: Error) => void;
+  onReconnected?: () => void;
+  onReconnecting?: () => void;
 };
 
 export type ConversationSubscription = {
   close: () => void;
+  updateHandlers?: (handlers: Partial<SubscribeConversationParams>) => void;
 };
 
 export type SendConversationMessageParams = {
@@ -114,6 +152,8 @@ export type SendConversationMessageParams = {
   chatSessionId: string;
   audioUri: string;
   isInterrupted: boolean;
+  smartThingsAvailable?: boolean;
+  sleepTime?: string | null;
   accessToken?: string | null;
 };
 

@@ -92,12 +92,44 @@ public class Character {
         return character;
     }
 
+    public static Character createDefault(
+            Profile profile,
+            FaceStyle faceStyle,
+            String characterName,
+            String objectName,
+            String characterImageUrl,
+            String thumbnailImageUrl,
+            String facePosition,
+            String speakingStyle,
+            String voiceType,
+            Integer lastTimerMinutes) {
+        Character character = create(
+                profile,
+                faceStyle,
+                objectName,
+                characterImageUrl,
+                thumbnailImageUrl,
+                facePosition,
+                speakingStyle,
+                voiceType);
+        character.characterName = characterName;
+        character.lastChatAt = null;
+        character.lastTimerMinutes = lastTimerMinutes;
+        return character;
+    }
+
     public Personality getPersonality() {
         return faceStyle.getPersonality();
     }
 
     public void updateCharacterName(String characterName) {
         this.characterName = characterName;
+        this.updatedAt = LocalDateTime.now();
+    }
+
+    public void updateLastChatInfo(LocalDateTime lastChatAt, Integer lastTimerMinutes) {
+        this.lastChatAt = lastChatAt;
+        this.lastTimerMinutes = lastTimerMinutes;
         this.updatedAt = LocalDateTime.now();
     }
 }

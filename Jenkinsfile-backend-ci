@@ -25,6 +25,11 @@ pipeline {
         }
 
         stage('2. Backend Build Check') {
+            when {
+                expression {
+                    return env.gitlabTargetBranch == 'develop'
+                }
+            }
             steps {
                 dir('backend') {
                     echo "============================================="

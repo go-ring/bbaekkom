@@ -5,7 +5,6 @@ from app.domains.vision_detector.service import extract_object_candidates
 
 router = APIRouter()
 
-
 @router.post(
     "/object-candidates",
     response_model=ObjectCandidateExtractionResponse,

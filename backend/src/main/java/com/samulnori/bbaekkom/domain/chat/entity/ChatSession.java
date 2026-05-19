@@ -76,10 +76,25 @@ public class ChatSession {
     }
 
     public void end() {
-        LocalDateTime now = LocalDateTime.now();
+        closeAt(LocalDateTime.now());
+    }
+
+    public void closeAt(LocalDateTime endedAt) {
         this.isActive = false;
-        this.endedAt = now;
-        this.actualDurationSeconds = (int) Math.max(0, Duration.between(startedAt, now).getSeconds());
+        this.endedAt = endedAt;
+        this.actualDurationSeconds = (int) Math.max(0, Duration.between(startedAt, endedAt).getSeconds());
+    }
+
+    public void closeAtTimerExpiration() {
+        closeAt(getTimerExpiresAt());
+    }
+
+    public boolean isTimerExpired(LocalDateTime now) {
+        return !now.isBefore(getTimerExpiresAt());
+    }
+
+    private LocalDateTime getTimerExpiresAt() {
+        return startedAt.plusMinutes(requestedTimerMinutes);
     }
 
     public void updateConversationSummary(String conversationSummary) {

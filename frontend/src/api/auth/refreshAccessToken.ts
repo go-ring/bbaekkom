@@ -1,15 +1,20 @@
 import { type ApiResponse } from '../api';
-import type { SocialLoginData } from './socialLogin';
 import { tokenRefreshClient } from './tokenRefreshClient';
 
 export interface RefreshAccessTokenRequest {
   refreshToken: string;
 }
 
+export interface TokenRefreshData {
+  accessToken: string;
+  refreshToken: string;
+  tokenType: 'Bearer' | string;
+}
+
 export async function refreshAccessToken(
   request: RefreshAccessTokenRequest,
-): Promise<SocialLoginData> {
-  const response = await tokenRefreshClient.post<ApiResponse<SocialLoginData>>(
+): Promise<TokenRefreshData> {
+  const response = await tokenRefreshClient.post<ApiResponse<TokenRefreshData>>(
     '/auth/token/refresh',
     request,
   );

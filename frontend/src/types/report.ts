@@ -1,4 +1,6 @@
 import type { SimulationNodeDatum } from 'd3-force';
+import type { ProfileColorTone } from './mypage';
+import type { EmotionCode } from '../utils/report/formatEmotionName';
 
 export type ReportCalendarDay = {
   date: string;
@@ -13,17 +15,17 @@ export type ReportCalendar = {
   days: ReportCalendarDay[];
 };
 
-export type DailyReportItem = {
+type DailyReportItem = {
   chatSessionId: string;
   characterId: number;
   characterName: string;
-  characterImageUrl: string;
+  thumbnailImageUrl: string;
   startedAt: string;
   endedAt: string;
   conversationSummary: string;
 };
 
-export type DailyWeeklyReportSummary = {
+type DailyWeeklyReportSummary = {
   reportId: number;
   periodStartDate: string;
   periodEndDate: string;
@@ -49,11 +51,11 @@ export type ReportKeyword = {
 export type ParentingGuideStep = {
   step: number;
   title: string;
-  timing: string;
-  description: string;
+  action?: string;
+  details: string[];
 };
 
-export type ParentingGuideContent = {
+type ParentingGuideContent = {
   observation: string;
   guides: ParentingGuideStep[];
 };
@@ -63,8 +65,8 @@ export type ParentingGuide = {
   content: string | ParentingGuideContent;
 };
 
-export type EmotionScore = {
-  emotionName: string;
+type EmotionScore = {
+  emotionName: EmotionCode | string;
   score: number;
 };
 
@@ -95,6 +97,7 @@ export type WeeklyReportDetail = {
   };
   developmentStatus: {
     mluScore: number;
+    mluPeerAvgScore: number | null;
     sentenceCompletenessPct: number;
     contextUnderstandingScore: number;
     developmentSummary: string;
@@ -107,7 +110,7 @@ export type ChatReportDetail = {
   character: {
     characterId: number;
     characterName: string;
-    characterImageUrl: string;
+    thumbnailImageUrl: string;
   };
   chatSession: {
     actualDurationSeconds: number;
@@ -205,12 +208,17 @@ export type ReportCalendarLegendDotProps = {
 
 export type ReportListSectionProps = {
   report: DailyReports;
+  profileColorTone?: ProfileColorTone;
+  profileName?: string;
+  status?: 'default' | 'loading';
   onChatReportPress: (chatSessionId: string) => void;
   onWeeklyReportPress: (reportId: number) => void;
 };
 
 export type WeeklyReportCardProps = {
   report: DailyWeeklyReportSummary;
+  profileColorTone: ProfileColorTone;
+  profileName: string;
   onPress: () => void;
 };
 
@@ -223,10 +231,6 @@ export type ReportStateCardProps = {
   title: string;
   description: string;
   tone?: 'default' | 'error';
-};
-
-export type CupAvatarProps = {
-  size?: number;
 };
 
 export type WordCloudProps = {
@@ -248,10 +252,6 @@ export type WordCloudNode = SimulationNodeDatum & {
 export type ChatDetailScreenProps = {
   chatSessionId: string | null;
   onBack: () => void;
-};
-
-export type ChatMessageListItemProps = {
-  item: ChatMessage;
 };
 
 export type ChatReportDetailScreenProps = {
@@ -280,6 +280,7 @@ export type WeeklyReportDetailScreenProps = {
 };
 
 export type WeeklyReportSectionProps = {
+  availableHeight?: number;
   report: WeeklyReportDetail;
 };
 

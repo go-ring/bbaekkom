@@ -5,7 +5,7 @@
 ### 컨테이너 전체 빌드 및 백그라운드 실행
 
 ```bash
-docker-compose -f infra/docker-compose-local.yml up -d --build
+docker-compose --env-file .env -f infra/docker-compose-local.yml up -d --build
 ```
 
 ### 전체 서버 내리기 (데이터 삭제 X)
@@ -39,7 +39,7 @@ docker-compose -f infra/docker-compose-local.yml up -d --build bbaekkom-frontend
 ### AI 서버
 
 ```bash
-docker-compose -f infra/docker-compose-local.yml up -d --build bbaekkom-ai
+docker-compose --env-file .env -f infra/docker-compose-local.yml up -d --build bbaekkom-ai
 ```
 
 ### MySQL

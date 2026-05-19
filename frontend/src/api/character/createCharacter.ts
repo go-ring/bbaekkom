@@ -16,7 +16,5 @@ export async function createCharacter({
     { candidateId } satisfies CreateCharacterRequest,
   );
 
-  console.log('[createCharacter] response', response.data);
-
   return response.data.data;
 }

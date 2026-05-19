@@ -24,4 +24,9 @@ public class Personality {
     @Column(name = "personality_name", nullable = false, length = 50)
     private String personalityName;
 
+    public static Personality create(String personalityName) {
+        Personality personality = new Personality();
+        personality.personalityName = personalityName;
+        return personality;
+    }
 }

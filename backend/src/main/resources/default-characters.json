@@ -1,0 +1,1034 @@
+[
+  {
+    "templateCode": "default_립밥",
+    "character": {
+      "characterName": "립밥",
+      "objectName": "대나무 수딩젤",
+      "characterImageUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/characters/5/c817318d-a284-40e6-aca5-6be46e0a0625/base.png",
+      "thumbnailImageUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/characters/5/c817318d-a284-40e6-aca5-6be46e0a0625/thumbnail.png",
+      "facePosition": {
+        "parts": {
+          "nose": {
+            "width": 0.0322,
+            "height": 0.0234,
+            "centerX": 0.5,
+            "centerY": 0.4424,
+            "rotation": 0.0
+          },
+          "mouth": {
+            "width": 0.0615,
+            "height": 0.0225,
+            "centerX": 0.5,
+            "centerY": 0.4893,
+            "rotation": 0.0
+          },
+          "leftEye": {
+            "width": 0.0576,
+            "height": 0.0674,
+            "centerX": 0.4238,
+            "centerY": 0.4258,
+            "rotation": 0.0
+          },
+          "rightEye": {
+            "width": 0.0586,
+            "height": 0.0664,
+            "centerX": 0.5771,
+            "centerY": 0.4268,
+            "rotation": 0.0
+          }
+        },
+        "coordinateType": "NORMALIZED"
+      },
+      "speakingStyle": "조심스럽게 '~한가봐' 하고 혼잣말하듯 말해요",
+      "voiceType": "tiny_shy_tone",
+      "lastTimerMinutes": 15
+    },
+    "personality": {
+      "personalityName": "shy"
+    },
+    "faceStyle": {
+      "styleCode": "personality_2_default"
+    },
+    "faces": [
+      {
+        "emotion": "CRY",
+        "leftEyeUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/cry/shyCry_left_eye.png",
+        "rightEyeUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/cry/shyCry_right_eye.png",
+        "noseUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/cry/shyCry_nose.png",
+        "mouthUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/cry/shyCry_mouth.png",
+        "partMetadata": {
+          "nose": {
+            "core": {
+              "x": 0.0556,
+              "y": 0.0833,
+              "width": 0.8889,
+              "height": 0.8333,
+              "centerX": 0.5,
+              "centerY": 0.5
+            },
+            "file": "shyCry_nose.png",
+            "role": "nose",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.5,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 72,
+              "height": 48
+            }
+          },
+          "mouth": {
+            "core": {
+              "x": 0.037,
+              "y": 0.0667,
+              "width": 0.9259,
+              "height": 0.8667,
+              "centerX": 0.5,
+              "centerY": 0.5
+            },
+            "file": "shyCry_mouth.png",
+            "role": "mouth",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.5,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 108,
+              "height": 60
+            }
+          },
+          "leftEye": {
+            "core": {
+              "x": 0.0385,
+              "y": 0.2734,
+              "width": 0.9231,
+              "height": 0.6978,
+              "centerX": 0.5,
+              "centerY": 0.6187
+            },
+            "file": "shyCry_left_eye.png",
+            "role": "leftEye",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.6187,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 104,
+              "height": 139
+            }
+          },
+          "rightEye": {
+            "core": {
+              "x": 0.0385,
+              "y": 0.2734,
+              "width": 0.9231,
+              "height": 0.6978,
+              "centerX": 0.5,
+              "centerY": 0.6187
+            },
+            "file": "shyCry_right_eye.png",
+            "role": "rightEye",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.6187,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 104,
+              "height": 139
+            }
+          }
+        }
+      },
+      {
+        "emotion": "HAPPY",
+        "leftEyeUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/happy/shyHappy_left_eye.png",
+        "rightEyeUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/happy/shyHappy_right_eye.png",
+        "noseUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/happy/shyHappy_nose.png",
+        "mouthUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/happy/shyHappy_mouth.png",
+        "partMetadata": {
+          "nose": {
+            "core": {
+              "x": 0.0548,
+              "y": 0.0851,
+              "width": 0.8904,
+              "height": 0.8298,
+              "centerX": 0.4932,
+              "centerY": 0.4894
+            },
+            "file": "shyHappy_nose.png",
+            "role": "nose",
+            "anchor": {
+              "x": 0.4932,
+              "y": 0.4894,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 73,
+              "height": 47
+            }
+          },
+          "mouth": {
+            "core": {
+              "x": 0.037,
+              "y": 0.0667,
+              "width": 0.9259,
+              "height": 0.8667,
+              "centerX": 0.5,
+              "centerY": 0.5
+            },
+            "file": "shyHappy_mouth.png",
+            "role": "mouth",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.5,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 108,
+              "height": 60
+            }
+          },
+          "leftEye": {
+            "core": {
+              "x": 0.0377,
+              "y": 0.0381,
+              "width": 0.9245,
+              "height": 0.9238,
+              "centerX": 0.5,
+              "centerY": 0.4952
+            },
+            "file": "shyHappy_left_eye.png",
+            "role": "leftEye",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.4952,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 106,
+              "height": 105
+            }
+          },
+          "rightEye": {
+            "core": {
+              "x": 0.0377,
+              "y": 0.0377,
+              "width": 0.9245,
+              "height": 0.9245,
+              "centerX": 0.5,
+              "centerY": 0.5
+            },
+            "file": "shyHappy_right_eye.png",
+            "role": "rightEye",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.5,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 106,
+              "height": 106
+            }
+          }
+        }
+      },
+      {
+        "emotion": "LAUGHING",
+        "leftEyeUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/laughing/shyLaughing_left_eye.png",
+        "rightEyeUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/laughing/shyLaughing_right_eye.png",
+        "noseUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/laughing/shyLaughing_nose.png",
+        "mouthUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/laughing/shyLaughing_mouth.png",
+        "partMetadata": {
+          "nose": {
+            "core": {
+              "x": 0.0533,
+              "y": 0.0816,
+              "width": 0.8933,
+              "height": 0.8367,
+              "centerX": 0.4933,
+              "centerY": 0.4898
+            },
+            "file": "shyLaughing_nose.png",
+            "role": "nose",
+            "anchor": {
+              "x": 0.4933,
+              "y": 0.4898,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 75,
+              "height": 49
+            }
+          },
+          "mouth": {
+            "core": {
+              "x": 0.037,
+              "y": 0.0678,
+              "width": 0.9259,
+              "height": 0.8644,
+              "centerX": 0.5,
+              "centerY": 0.4915
+            },
+            "file": "shyLaughing_mouth.png",
+            "role": "mouth",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.4915,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 108,
+              "height": 59
+            }
+          },
+          "leftEye": {
+            "core": {
+              "x": 0.044,
+              "y": 0.0597,
+              "width": 0.9121,
+              "height": 0.8806,
+              "centerX": 0.5055,
+              "centerY": 0.5075
+            },
+            "file": "shyLaughing_left_eye.png",
+            "role": "leftEye",
+            "anchor": {
+              "x": 0.5055,
+              "y": 0.5075,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 91,
+              "height": 67
+            }
+          },
+          "rightEye": {
+            "core": {
+              "x": 0.0444,
+              "y": 0.0606,
+              "width": 0.9111,
+              "height": 0.8788,
+              "centerX": 0.5,
+              "centerY": 0.5
+            },
+            "file": "shyLaughing_right_eye.png",
+            "role": "rightEye",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.5,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 90,
+              "height": 66
+            }
+          }
+        }
+      }
+    ]
+  },
+  {
+    "templateCode": "default_지유온지유",
+    "character": {
+      "characterName": "지유온지유",
+      "objectName": "자유시간 초코바",
+      "characterImageUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/characters/9/fdfb1918-cebc-40e5-8caf-042e64534f65/base.png",
+      "thumbnailImageUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/characters/9/fdfb1918-cebc-40e5-8caf-042e64534f65/thumbnail.png",
+      "facePosition": {
+        "parts": {
+          "nose": {
+            "width": 0.04,
+            "height": 0.0547,
+            "centerX": 0.709,
+            "centerY": 0.3193,
+            "rotation": 0.0
+          },
+          "mouth": {
+            "width": 0.085,
+            "height": 0.0439,
+            "centerX": 0.5,
+            "centerY": 0.5781,
+            "rotation": 0.0
+          },
+          "leftEye": {
+            "width": 0.0762,
+            "height": 0.1035,
+            "centerX": 0.3945,
+            "centerY": 0.5391,
+            "rotation": 0.0
+          },
+          "rightEye": {
+            "width": 0.0762,
+            "height": 0.1025,
+            "centerX": 0.6064,
+            "centerY": 0.541,
+            "rotation": 0.0
+          }
+        },
+        "coordinateType": "NORMALIZED"
+      },
+      "speakingStyle": "말끝을 '~라굿!'처럼 밝고 힘차게 말해요",
+      "voiceType": "bright_playful_tone",
+      "lastTimerMinutes": 15
+    },
+    "personality": {
+      "personalityName": "cheerful"
+    },
+    "faceStyle": {
+      "styleCode": "personality_3_default"
+    },
+    "faces": [
+      {
+        "emotion": "CRY",
+        "leftEyeUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/cheerful/personality_3_default/cry/cheerfulCry_left_eye.png",
+        "rightEyeUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/cheerful/personality_3_default/cry/cheerfulCry_right_eye.png",
+        "noseUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/cheerful/personality_3_default/cry/cheerfulCry_nose.png",
+        "mouthUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/cheerful/personality_3_default/cry/cheerfulCry_mouth.png",
+        "partMetadata": {
+          "nose": {
+            "core": {
+              "x": 0.0465,
+              "y": 0.0741,
+              "width": 0.907,
+              "height": 0.8519,
+              "centerX": 0.5,
+              "centerY": 0.5
+            },
+            "file": "cheerfulCry_nose.png",
+            "role": "nose",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.5,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 86,
+              "height": 54
+            }
+          },
+          "mouth": {
+            "core": {
+              "x": 0.0449,
+              "y": 0.0714,
+              "width": 0.9101,
+              "height": 0.8571,
+              "centerX": 0.4944,
+              "centerY": 0.5
+            },
+            "file": "cheerfulCry_mouth.png",
+            "role": "mouth",
+            "anchor": {
+              "x": 0.4944,
+              "y": 0.5,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 89,
+              "height": 56
+            }
+          },
+          "leftEye": {
+            "core": {
+              "x": 0.0404,
+              "y": 0.04,
+              "width": 0.9192,
+              "height": 0.76,
+              "centerX": 0.5051,
+              "centerY": 0.42
+            },
+            "file": "cheerfulCry_left_eye.png",
+            "role": "leftEye",
+            "anchor": {
+              "x": 0.5051,
+              "y": 0.42,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 99,
+              "height": 100
+            }
+          },
+          "rightEye": {
+            "core": {
+              "x": 0.0408,
+              "y": 0.0404,
+              "width": 0.9184,
+              "height": 0.7677,
+              "centerX": 0.5,
+              "centerY": 0.4242
+            },
+            "file": "cheerfulCry_right_eye.png",
+            "role": "rightEye",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.4242,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 98,
+              "height": 99
+            }
+          }
+        }
+      },
+      {
+        "emotion": "HAPPY",
+        "leftEyeUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/cheerful/personality_3_default/happy/cheerfulHappy_left_eye.png",
+        "rightEyeUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/cheerful/personality_3_default/happy/cheerfulHappy_right_eye.png",
+        "noseUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/cheerful/personality_3_default/happy/cheerfulHappy_nose.png",
+        "mouthUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/cheerful/personality_3_default/happy/cheerfulHappy_mouth.png",
+        "partMetadata": {
+          "nose": {
+            "core": {
+              "x": 0.0465,
+              "y": 0.0755,
+              "width": 0.907,
+              "height": 0.8491,
+              "centerX": 0.5,
+              "centerY": 0.4906
+            },
+            "file": "cheerfulHappy_nose.png",
+            "role": "nose",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.4906,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 86,
+              "height": 53
+            }
+          },
+          "mouth": {
+            "core": {
+              "x": 0.0223,
+              "y": 0.0667,
+              "width": 0.9553,
+              "height": 0.8667,
+              "centerX": 0.4972,
+              "centerY": 0.5
+            },
+            "file": "cheerfulHappy_mouth.png",
+            "role": "mouth",
+            "anchor": {
+              "x": 0.4972,
+              "y": 0.5,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 179,
+              "height": 60
+            }
+          },
+          "leftEye": {
+            "core": {
+              "x": 0.0408,
+              "y": 0.0482,
+              "width": 0.9184,
+              "height": 0.9036,
+              "centerX": 0.5,
+              "centerY": 0.506
+            },
+            "file": "cheerfulHappy_left_eye.png",
+            "role": "leftEye",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.506,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 98,
+              "height": 83
+            }
+          },
+          "rightEye": {
+            "core": {
+              "x": 0.0404,
+              "y": 0.0482,
+              "width": 0.9192,
+              "height": 0.9036,
+              "centerX": 0.5051,
+              "centerY": 0.506
+            },
+            "file": "cheerfulHappy_right_eye.png",
+            "role": "rightEye",
+            "anchor": {
+              "x": 0.5051,
+              "y": 0.506,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 99,
+              "height": 83
+            }
+          }
+        }
+      },
+      {
+        "emotion": "LAUGHING",
+        "leftEyeUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/cheerful/personality_3_default/laughing/cheerfulLaughing_left_eye.png",
+        "rightEyeUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/cheerful/personality_3_default/laughing/cheerfulLaughing_right_eye.png",
+        "noseUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/cheerful/personality_3_default/laughing/cheerfulLaughing_nose.png",
+        "mouthUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/cheerful/personality_3_default/laughing/cheerfulLaughing_mouth.png",
+        "partMetadata": {
+          "nose": {
+            "core": {
+              "x": 0.05,
+              "y": 0.08,
+              "width": 0.9,
+              "height": 0.84,
+              "centerX": 0.5,
+              "centerY": 0.5
+            },
+            "file": "cheerfulLaughing_nose.png",
+            "role": "nose",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.5,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 80,
+              "height": 50
+            }
+          },
+          "mouth": {
+            "core": {
+              "x": 0.0135,
+              "y": 0.0225,
+              "width": 0.9731,
+              "height": 0.9551,
+              "centerX": 0.4983,
+              "centerY": 0.5
+            },
+            "file": "cheerfulLaughing_mouth.png",
+            "role": "mouth",
+            "anchor": {
+              "x": 0.4983,
+              "y": 0.5,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 297,
+              "height": 178
+            }
+          },
+          "leftEye": {
+            "core": {
+              "x": 0.0495,
+              "y": 0.0698,
+              "width": 0.8911,
+              "height": 0.8837,
+              "centerX": 0.495,
+              "centerY": 0.5116
+            },
+            "file": "cheerfulLaughing_left_eye.png",
+            "role": "leftEye",
+            "anchor": {
+              "x": 0.495,
+              "y": 0.5116,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 101,
+              "height": 86
+            }
+          },
+          "rightEye": {
+            "core": {
+              "x": 0.05,
+              "y": 0.0698,
+              "width": 0.9,
+              "height": 0.8837,
+              "centerX": 0.5,
+              "centerY": 0.5116
+            },
+            "file": "cheerfulLaughing_right_eye.png",
+            "role": "rightEye",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.5116,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 100,
+              "height": 86
+            }
+          }
+        }
+      }
+    ]
+  },
+  {
+    "templateCode": "default_배그패그",
+    "character": {
+      "characterName": "배그패그",
+      "objectName": "노트북 가방",
+      "characterImageUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/characters/3/372d7a14-8d6f-4146-96e7-6793b4aab438/base.png",
+      "thumbnailImageUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/characters/3/372d7a14-8d6f-4146-96e7-6793b4aab438/thumbnail.png",
+      "facePosition": {
+        "parts": {
+          "nose": {
+            "width": 0.0498,
+            "height": 0.0361,
+            "centerX": 0.5039,
+            "centerY": 0.5859,
+            "rotation": 0.0
+          },
+          "mouth": {
+            "width": 0.0889,
+            "height": 0.0342,
+            "centerX": 0.5039,
+            "centerY": 0.6494,
+            "rotation": 0.0
+          },
+          "leftEye": {
+            "width": 0.0713,
+            "height": 0.0879,
+            "centerX": 0.3887,
+            "centerY": 0.5527,
+            "rotation": 0.0
+          },
+          "rightEye": {
+            "width": 0.0703,
+            "height": 0.0889,
+            "centerX": 0.6182,
+            "centerY": 0.5527,
+            "rotation": 0.0
+          }
+        },
+        "coordinateType": "NORMALIZED"
+      },
+      "speakingStyle": "말끝을 '...인 걸'처럼 부끄럽게 흐려요",
+      "voiceType": "tiny_shy_tone",
+      "lastTimerMinutes": 15
+    },
+    "personality": {
+      "personalityName": "shy"
+    },
+    "faceStyle": {
+      "styleCode": "personality_2_default"
+    },
+    "faces": [
+      {
+        "emotion": "CRY",
+        "leftEyeUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/cry/shyCry_left_eye.png",
+        "rightEyeUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/cry/shyCry_right_eye.png",
+        "noseUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/cry/shyCry_nose.png",
+        "mouthUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/cry/shyCry_mouth.png",
+        "partMetadata": {
+          "nose": {
+            "core": {
+              "x": 0.0556,
+              "y": 0.0833,
+              "width": 0.8889,
+              "height": 0.8333,
+              "centerX": 0.5,
+              "centerY": 0.5
+            },
+            "file": "shyCry_nose.png",
+            "role": "nose",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.5,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 72,
+              "height": 48
+            }
+          },
+          "mouth": {
+            "core": {
+              "x": 0.037,
+              "y": 0.0667,
+              "width": 0.9259,
+              "height": 0.8667,
+              "centerX": 0.5,
+              "centerY": 0.5
+            },
+            "file": "shyCry_mouth.png",
+            "role": "mouth",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.5,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 108,
+              "height": 60
+            }
+          },
+          "leftEye": {
+            "core": {
+              "x": 0.0385,
+              "y": 0.2734,
+              "width": 0.9231,
+              "height": 0.6978,
+              "centerX": 0.5,
+              "centerY": 0.6187
+            },
+            "file": "shyCry_left_eye.png",
+            "role": "leftEye",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.6187,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 104,
+              "height": 139
+            }
+          },
+          "rightEye": {
+            "core": {
+              "x": 0.0385,
+              "y": 0.2734,
+              "width": 0.9231,
+              "height": 0.6978,
+              "centerX": 0.5,
+              "centerY": 0.6187
+            },
+            "file": "shyCry_right_eye.png",
+            "role": "rightEye",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.6187,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 104,
+              "height": 139
+            }
+          }
+        }
+      },
+      {
+        "emotion": "HAPPY",
+        "leftEyeUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/happy/shyHappy_left_eye.png",
+        "rightEyeUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/happy/shyHappy_right_eye.png",
+        "noseUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/happy/shyHappy_nose.png",
+        "mouthUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/happy/shyHappy_mouth.png",
+        "partMetadata": {
+          "nose": {
+            "core": {
+              "x": 0.0548,
+              "y": 0.0851,
+              "width": 0.8904,
+              "height": 0.8298,
+              "centerX": 0.4932,
+              "centerY": 0.4894
+            },
+            "file": "shyHappy_nose.png",
+            "role": "nose",
+            "anchor": {
+              "x": 0.4932,
+              "y": 0.4894,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 73,
+              "height": 47
+            }
+          },
+          "mouth": {
+            "core": {
+              "x": 0.037,
+              "y": 0.0667,
+              "width": 0.9259,
+              "height": 0.8667,
+              "centerX": 0.5,
+              "centerY": 0.5
+            },
+            "file": "shyHappy_mouth.png",
+            "role": "mouth",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.5,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 108,
+              "height": 60
+            }
+          },
+          "leftEye": {
+            "core": {
+              "x": 0.0377,
+              "y": 0.0381,
+              "width": 0.9245,
+              "height": 0.9238,
+              "centerX": 0.5,
+              "centerY": 0.4952
+            },
+            "file": "shyHappy_left_eye.png",
+            "role": "leftEye",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.4952,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 106,
+              "height": 105
+            }
+          },
+          "rightEye": {
+            "core": {
+              "x": 0.0377,
+              "y": 0.0377,
+              "width": 0.9245,
+              "height": 0.9245,
+              "centerX": 0.5,
+              "centerY": 0.5
+            },
+            "file": "shyHappy_right_eye.png",
+            "role": "rightEye",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.5,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 106,
+              "height": 106
+            }
+          }
+        }
+      },
+      {
+        "emotion": "LAUGHING",
+        "leftEyeUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/laughing/shyLaughing_left_eye.png",
+        "rightEyeUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/laughing/shyLaughing_right_eye.png",
+        "noseUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/laughing/shyLaughing_nose.png",
+        "mouthUrl": "https://bbaekkom-s3-132249064905-ap-northeast-2-an.s3.ap-northeast-2.amazonaws.com/faces/shy/personality_2_default/laughing/shyLaughing_mouth.png",
+        "partMetadata": {
+          "nose": {
+            "core": {
+              "x": 0.0533,
+              "y": 0.0816,
+              "width": 0.8933,
+              "height": 0.8367,
+              "centerX": 0.4933,
+              "centerY": 0.4898
+            },
+            "file": "shyLaughing_nose.png",
+            "role": "nose",
+            "anchor": {
+              "x": 0.4933,
+              "y": 0.4898,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 75,
+              "height": 49
+            }
+          },
+          "mouth": {
+            "core": {
+              "x": 0.037,
+              "y": 0.0678,
+              "width": 0.9259,
+              "height": 0.8644,
+              "centerX": 0.5,
+              "centerY": 0.4915
+            },
+            "file": "shyLaughing_mouth.png",
+            "role": "mouth",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.4915,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 108,
+              "height": 59
+            }
+          },
+          "leftEye": {
+            "core": {
+              "x": 0.044,
+              "y": 0.0597,
+              "width": 0.9121,
+              "height": 0.8806,
+              "centerX": 0.5055,
+              "centerY": 0.5075
+            },
+            "file": "shyLaughing_left_eye.png",
+            "role": "leftEye",
+            "anchor": {
+              "x": 0.5055,
+              "y": 0.5075,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 91,
+              "height": 67
+            }
+          },
+          "rightEye": {
+            "core": {
+              "x": 0.0444,
+              "y": 0.0606,
+              "width": 0.9111,
+              "height": 0.8788,
+              "centerX": 0.5,
+              "centerY": 0.5
+            },
+            "file": "shyLaughing_right_eye.png",
+            "role": "rightEye",
+            "anchor": {
+              "x": 0.5,
+              "y": 0.5,
+              "type": "coreCenter"
+            },
+            "rotation": 0,
+            "naturalSize": {
+              "width": 90,
+              "height": 66
+            }
+          }
+        }
+      }
+    ]
+  }
+]

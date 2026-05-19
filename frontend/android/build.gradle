@@ -27,3 +27,13 @@ allprojects {
         maven { url "https://devrepo.kakao.com/nexus/content/groups/public/" }
     }
 }
+
+subprojects { subproject ->
+    if (subproject.name in ["react-native-reanimated", "react-native-worklets"]) {
+        subproject.plugins.withId("com.android.library") {
+            subproject.android.defaultConfig.externalNativeBuild.cmake {
+                arguments "-DCMAKE_SUPPRESS_REGENERATION=ON"
+            }
+        }
+    }
+}

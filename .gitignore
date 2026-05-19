@@ -91,6 +91,7 @@ htmlcov/
 .deepeval/
 reports/
 cases/
+llm_response/
 ai/*.pt
 ai/app/domains/vision_generator/generated/*
 

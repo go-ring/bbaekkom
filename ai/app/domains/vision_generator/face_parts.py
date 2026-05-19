@@ -1,8 +1,9 @@
-import json
+﻿import json
 import logging
+import time
 from dataclasses import asdict, dataclass
-from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 import numpy as np
@@ -15,7 +16,10 @@ logger = logging.getLogger(__name__)
 FACE_PART_NAMES = ("left_eye", "right_eye", "nose", "mouth")
 SAM_MODEL_ID = "facebook/sam-vit-base"
 GROUNDING_DINO_MODEL_ID = "IDEA-Research/grounding-dino-base"
-GROUNDING_DINO_PROMPT = "left eye. right eye. eyes. nose. mouth. lips."
+GROUNDING_DINO_PROMPT = (
+    "cartoon left eye. cartoon right eye. cartoon eye. "
+    "cartoon smiling mouth. mouth."
+)
 ROLE_Z_INDEX = {
     "body": 10,
     "left_eye": 30,
@@ -23,6 +27,23 @@ ROLE_Z_INDEX = {
     "nose": 32,
     "mouth": 35,
 }
+EYE_MIN_WIDTH_RATIO = 0.028
+EYE_MIN_HEIGHT_RATIO = 0.028
+EYE_TARGET_DISTANCE_RATIO = 0.1
+EYE_MIN_DISTANCE_RATIO = 0.055
+EYE_MAX_VERTICAL_MISMATCH_RATIO = 0.08
+MOUTH_MAX_WIDTH_RATIO = 0.32
+MOUTH_MAX_HEIGHT_RATIO = 0.18
+MOUTH_MAX_EYE_DISTANCE_RATIO = 1.4
+MOUTH_MAX_EYE_HEIGHT_RATIO = 3.0
+MOUTH_MIN_BELOW_EYE_HEIGHT_RATIO = 0.2
+MOUTH_EYE_MAX_OVERLAP_RATIO = 0.05
+_grounding_dino_lock = Lock()
+_grounding_dino_model = None
+_sam_lock = Lock()
+_sam_model = None
+_lama_lock = Lock()
+_lama_model = None
 
 
 @dataclass(frozen=True)
@@ -93,7 +114,9 @@ def _extract_face_assets_with_grounded_sam(
     source_path: Path,
     output_root: str | Path,
 ) -> ExtractedFaceAssets:
-    image = Image.open(source_path).convert("RGB")
+    source_rgba = Image.open(source_path).convert("RGBA")
+    source_alpha = np.array(source_rgba)[:, :, 3]
+    image = source_rgba.convert("RGB")
     rgb = np.array(image)
     height, width = rgb.shape[:2]
 
@@ -119,14 +142,24 @@ def _extract_face_assets_with_grounded_sam(
         )
         for name, box in boxes.items()
     }
+    # `nose` is a runtime-synthesized animation asset, not a part requested
+    # from the image model. Filling it from the eye/mouth palette keeps the
+    # public face schema unchanged while avoiding fragile tiny-part detection.
     face_parts = {
-        name: _save_masked_part_crop(image, part_masks[name], box, output_dir / f"{name}.png")
+        name: _save_masked_part_crop(
+            image,
+            part_masks[name],
+            box,
+            output_dir / f"{name}.png",
+            replacement_color=_pick_nose_replacement_color(rgb, part_masks) if name == "nose" else None,
+        )
         for name, box in boxes.items()
     }
 
     # 3. 눈/코/입이 제거된 몸통 이미지는 LaMa 인페인팅으로 생성합니다.
     inpainted_image = _save_inpainted_image(
         rgb=rgb,
+        alpha=source_alpha,
         part_masks=part_masks,
         output_dir=output_dir,
         output_path=output_dir / "body_inpainted.png",
@@ -235,38 +268,10 @@ def _safe_detection_label(raw_label: Any) -> str:
 def _infer_grounded_face_role(label: str) -> str | None:
     if "eye" in label:
         return "eye"
-    if "nose" in label:
-        return "nose"
     if "mouth" in label or "lip" in label:
         return "mouth"
     return None
 
-
-def _select_grounded_face_boxes(
-    detections: list[_GroundedDetection],
-    image_width: int,
-    image_height: int,
-) -> dict[str, BoundingBox]:
-    eyes = sorted(
-        [detection for detection in detections if detection.role == "eye"],
-        key=lambda detection: detection.score,
-        reverse=True,
-    )
-    nose = _select_best_grounded_detection(detections, "nose")
-    mouth = _select_best_grounded_detection(detections, "mouth")
-    if nose is None or mouth is None:
-        raise LLMException(
-            message="GroundingDINO가 코 또는 입을 안정적으로 찾지 못했습니다.",
-            data={"detections": [asdict(detection) for detection in detections]},
-        )
-
-    left_eye_box, right_eye_box = _select_grounded_eye_boxes(eyes, image_width, image_height)
-    return {
-        "left_eye": left_eye_box,
-        "right_eye": right_eye_box,
-        "nose": nose.box,
-        "mouth": mouth.box,
-    }
 
 
 def _select_best_grounded_detection(
@@ -317,7 +322,7 @@ def _select_grounded_eye_boxes(
 
     if pairs:
         left, right = max(pairs, key=lambda pair: pair[0].score + pair[1].score)
-        return left.box, right.box
+        return _repair_eye_boxes_if_unstable(left.box, right.box, image_width, image_height)
 
     combined = detections[0].box
     half_width = max(1, combined.width // 2)
@@ -335,8 +340,12 @@ def _select_grounded_eye_boxes(
         height=combined.height,
     )
     return (
-        _clamp_box(left_box, image_width, image_height),
-        _clamp_box(right_box, image_width, image_height),
+        *_repair_eye_boxes_if_unstable(
+            _clamp_box(left_box, image_width, image_height),
+            _clamp_box(right_box, image_width, image_height),
+            image_width,
+            image_height,
+        ),
     )
 
 
@@ -345,35 +354,48 @@ def _select_grounded_face_boxes(
     image_width: int,
     image_height: int,
 ) -> dict[str, BoundingBox]:
+    # GroundingDINO is intentionally used only for generated parts.
+    # The generation prompt leaves the center area empty, and the runtime
+    # creates a synthetic nose from the detected eye geometry below.
     eyes = sorted(
         [detection for detection in detections if detection.role == "eye"],
         key=lambda detection: detection.score,
         reverse=True,
     )
     left_eye_box, right_eye_box = _select_grounded_eye_boxes(eyes, image_width, image_height)
-    nose = _select_best_grounded_detection(detections, "nose")
     mouth = _select_best_grounded_detection(detections, "mouth")
+    inferred_mouth_box = _infer_missing_face_part_box(
+        "mouth",
+        left_eye_box,
+        right_eye_box,
+        image_width,
+        image_height,
+    )
+    mouth_box = mouth.box if mouth is not None else inferred_mouth_box
 
-    if nose is None:
-        logger.warning(
-            "GroundingDINO missed nose; using inferred nose box. detections=%s",
-            [asdict(detection) for detection in detections],
-        )
     if mouth is None:
         logger.warning(
             "GroundingDINO missed mouth; using inferred mouth box. detections=%s",
             [asdict(detection) for detection in detections],
         )
+    elif not _is_plausible_mouth_box(
+        mouth_box,
+        left_eye_box,
+        right_eye_box,
+        image_width,
+        image_height,
+    ):
+        logger.warning(
+            "GroundingDINO mouth box looked unstable; using inferred mouth box. detected=%s inferred=%s",
+            asdict(mouth),
+            asdict(inferred_mouth_box),
+        )
+        mouth_box = inferred_mouth_box
 
     return {
         "left_eye": left_eye_box,
         "right_eye": right_eye_box,
-        "nose": nose.box
-        if nose is not None
-        else _infer_missing_face_part_box("nose", left_eye_box, right_eye_box, image_width, image_height),
-        "mouth": mouth.box
-        if mouth is not None
-        else _infer_missing_face_part_box("mouth", left_eye_box, right_eye_box, image_width, image_height),
+        "mouth": mouth_box,
     }
 
 
@@ -416,6 +438,137 @@ def _infer_missing_face_part_box(
     )
 
 
+def _repair_eye_boxes_if_unstable(
+    left_eye: BoundingBox,
+    right_eye: BoundingBox,
+    image_width: int,
+    image_height: int,
+) -> tuple[BoundingBox, BoundingBox]:
+    if _is_plausible_eye_pair(left_eye, right_eye, image_width, image_height):
+        return left_eye, right_eye
+
+    repaired = _infer_eye_pair_boxes(left_eye, right_eye, image_width, image_height)
+    logger.warning(
+        "Repaired unstable eye boxes with inferred geometry. left=%s right=%s repaired_left=%s repaired_right=%s",
+        asdict(left_eye),
+        asdict(right_eye),
+        asdict(repaired[0]),
+        asdict(repaired[1]),
+    )
+    return repaired
+
+
+def _is_plausible_eye_pair(
+    left_eye: BoundingBox,
+    right_eye: BoundingBox,
+    image_width: int,
+    image_height: int,
+) -> bool:
+    left_center_x = left_eye.x + left_eye.width / 2
+    right_center_x = right_eye.x + right_eye.width / 2
+    left_center_y = left_eye.y + left_eye.height / 2
+    right_center_y = right_eye.y + right_eye.height / 2
+    average_eye_width = max(1.0, (left_eye.width + right_eye.width) / 2)
+    average_eye_height = max(1.0, (left_eye.height + right_eye.height) / 2)
+    center_distance = abs(right_center_x - left_center_x)
+    vertical_mismatch = abs(right_center_y - left_center_y)
+
+    if left_eye.width < image_width * EYE_MIN_WIDTH_RATIO:
+        return False
+    if right_eye.width < image_width * EYE_MIN_WIDTH_RATIO:
+        return False
+    if left_eye.height < image_height * EYE_MIN_HEIGHT_RATIO:
+        return False
+    if right_eye.height < image_height * EYE_MIN_HEIGHT_RATIO:
+        return False
+    if center_distance < max(image_width * EYE_MIN_DISTANCE_RATIO, average_eye_width * 2.2):
+        return False
+    if vertical_mismatch > max(image_height * EYE_MAX_VERTICAL_MISMATCH_RATIO, average_eye_height * 1.4):
+        return False
+    if _box_overlap_ratio(left_eye, right_eye) > 0:
+        return False
+
+    return True
+
+
+def _infer_eye_pair_boxes(
+    left_eye: BoundingBox,
+    right_eye: BoundingBox,
+    image_width: int,
+    image_height: int,
+) -> tuple[BoundingBox, BoundingBox]:
+    left_center_x = left_eye.x + left_eye.width / 2
+    right_center_x = right_eye.x + right_eye.width / 2
+    center_x = (left_center_x + right_center_x) / 2
+    center_y = (
+        left_eye.y + left_eye.height / 2 + right_eye.y + right_eye.height / 2
+    ) / 2
+    eye_width = max(
+        image_width * EYE_MIN_WIDTH_RATIO,
+        (left_eye.width + right_eye.width) / 2,
+    )
+    eye_height = max(
+        image_height * EYE_MIN_HEIGHT_RATIO,
+        (left_eye.height + right_eye.height) / 2,
+    )
+    eye_distance = max(image_width * EYE_TARGET_DISTANCE_RATIO, eye_width * 2.6)
+
+    repaired_left = BoundingBox(
+        x=int(round(center_x - eye_distance / 2 - eye_width / 2)),
+        y=int(round(center_y - eye_height / 2)),
+        width=max(1, int(round(eye_width))),
+        height=max(1, int(round(eye_height))),
+    )
+    repaired_right = BoundingBox(
+        x=int(round(center_x + eye_distance / 2 - eye_width / 2)),
+        y=int(round(center_y - eye_height / 2)),
+        width=max(1, int(round(eye_width))),
+        height=max(1, int(round(eye_height))),
+    )
+    return (
+        _clamp_box(repaired_left, image_width, image_height),
+        _clamp_box(repaired_right, image_width, image_height),
+    )
+
+
+def _is_plausible_mouth_box(
+    mouth: BoundingBox,
+    left_eye: BoundingBox,
+    right_eye: BoundingBox,
+    image_width: int,
+    image_height: int,
+) -> bool:
+    left_center_x = left_eye.x + left_eye.width / 2
+    right_center_x = right_eye.x + right_eye.width / 2
+    eye_distance = max(1.0, abs(right_center_x - left_center_x))
+    average_eye_height = max(1.0, (left_eye.height + right_eye.height) / 2)
+    eye_center_y = (
+        left_eye.y + left_eye.height / 2 + right_eye.y + right_eye.height / 2
+    ) / 2
+    mouth_center_y = mouth.y + mouth.height / 2
+
+    max_width = max(
+        image_width * MOUTH_MAX_WIDTH_RATIO,
+        eye_distance * MOUTH_MAX_EYE_DISTANCE_RATIO,
+    )
+    max_height = max(
+        image_height * MOUTH_MAX_HEIGHT_RATIO,
+        average_eye_height * MOUTH_MAX_EYE_HEIGHT_RATIO,
+    )
+    min_center_y = eye_center_y + average_eye_height * MOUTH_MIN_BELOW_EYE_HEIGHT_RATIO
+
+    if mouth.width > max_width or mouth.height > max_height:
+        return False
+    if mouth_center_y <= min_center_y:
+        return False
+    if _box_overlap_ratio(mouth, left_eye) > MOUTH_EYE_MAX_OVERLAP_RATIO:
+        return False
+    if _box_overlap_ratio(mouth, right_eye) > MOUTH_EYE_MAX_OVERLAP_RATIO:
+        return False
+
+    return True
+
+
 def _box_overlap_ratio(first: BoundingBox, second: BoundingBox) -> float:
     left = max(first.x, second.x)
     top = max(first.y, second.y)
@@ -426,46 +579,6 @@ def _box_overlap_ratio(first: BoundingBox, second: BoundingBox) -> float:
     overlap = (right - left) * (bottom - top)
     smaller_area = min(first.width * first.height, second.width * second.height)
     return overlap / max(1, smaller_area)
-
-
-def _segment_grounded_boxes_with_sam(
-    image: Image.Image,
-    boxes: dict[str, BoundingBox],
-) -> dict[str, np.ndarray]:
-    model, processor, device = _load_sam()
-    names = list(FACE_PART_NAMES)
-    input_boxes = [[_box_to_xyxy(boxes[name]) for name in names]]
-    inputs = processor(image, input_boxes=input_boxes, return_tensors="pt").to(device)
-
-    import torch
-
-    with torch.no_grad():
-        outputs = model(**inputs)
-
-    masks_tensor = processor.post_process_masks(
-        outputs.pred_masks.detach().cpu(),
-        inputs["original_sizes"].detach().cpu(),
-        inputs["reshaped_input_sizes"].detach().cpu(),
-    )[0]
-    scores = outputs.iou_scores.detach().cpu().numpy()[0]
-    masks = masks_tensor.numpy()
-
-    part_masks: dict[str, np.ndarray] = {}
-    for index, name in enumerate(names):
-        selected = _select_sam_mask(masks[index], scores[index])
-        cleaned = _clean_grounded_sam_mask(
-            selected,
-            boxes[name],
-            image_width=image.width,
-            image_height=image.height,
-        )
-        if cleaned is None:
-            raise LLMException(
-                message="SAM이 얼굴 파츠 마스크를 안정적으로 만들지 못했습니다.",
-                data={"part": name, "box": asdict(boxes[name])},
-            )
-        part_masks[name] = cleaned
-    return part_masks
 
 
 def _clean_grounded_sam_mask(
@@ -524,8 +637,8 @@ def _segment_grounded_boxes_with_sam(
     boxes: dict[str, BoundingBox],
 ) -> dict[str, np.ndarray]:
     model, processor, device = _load_sam()
-    names = list(FACE_PART_NAMES)
-    input_boxes = [[_box_to_xyxy(boxes[name]) for name in names]]
+    generated_part_names = ["left_eye", "right_eye", "mouth"]
+    input_boxes = [[_box_to_xyxy(boxes[name]) for name in generated_part_names]]
     inputs = processor(image, input_boxes=input_boxes, return_tensors="pt").to(device)
 
     import torch
@@ -542,7 +655,7 @@ def _segment_grounded_boxes_with_sam(
     masks = masks_tensor.numpy()
 
     part_masks: dict[str, np.ndarray] = {}
-    for index, name in enumerate(names):
+    for index, name in enumerate(generated_part_names):
         selected = _select_sam_mask(masks[index], scores[index])
         cleaned = _clean_grounded_sam_mask(
             selected,
@@ -558,7 +671,110 @@ def _segment_grounded_boxes_with_sam(
             )
             cleaned = _ellipse_mask_from_box(boxes[name], image.width, image.height)
         part_masks[name] = cleaned
+
+    # The source image intentionally contains no generated nose. We still
+    # produce a nose asset so the downstream face schema and animation manifest
+    # remain stable; its geometry comes from the detected eye positions.
+    part_masks["nose"] = _build_synthetic_nose_mask(part_masks, image.width, image.height)
+    part_masks = _repair_unstable_face_part_masks(part_masks, image.width, image.height)
     return part_masks
+
+
+def _repair_unstable_face_part_masks(
+    part_masks: dict[str, np.ndarray],
+    image_width: int,
+    image_height: int,
+) -> dict[str, np.ndarray]:
+    left_eye = _bbox_from_mask(_as_binary_mask(part_masks["left_eye"]))
+    right_eye = _bbox_from_mask(_as_binary_mask(part_masks["right_eye"]))
+    repaired_masks = dict(part_masks)
+
+    if not _is_plausible_eye_pair(left_eye, right_eye, image_width, image_height):
+        repaired_left, repaired_right = _infer_eye_pair_boxes(
+            left_eye,
+            right_eye,
+            image_width,
+            image_height,
+        )
+        repaired_masks["left_eye"] = _ellipse_mask_from_box(
+            repaired_left,
+            image_width,
+            image_height,
+        )
+        repaired_masks["right_eye"] = _ellipse_mask_from_box(
+            repaired_right,
+            image_width,
+            image_height,
+        )
+        repaired_masks["nose"] = _build_synthetic_nose_mask(
+            repaired_masks,
+            image_width,
+            image_height,
+        )
+        logger.warning(
+            "Repaired unstable eye masks with inferred geometry. left=%s right=%s repaired_left=%s repaired_right=%s",
+            asdict(left_eye),
+            asdict(right_eye),
+            asdict(repaired_left),
+            asdict(repaired_right),
+        )
+
+    left_eye = _bbox_from_mask(_as_binary_mask(repaired_masks["left_eye"]))
+    right_eye = _bbox_from_mask(_as_binary_mask(repaired_masks["right_eye"]))
+    mouth = _bbox_from_mask(_as_binary_mask(repaired_masks["mouth"]))
+
+    if _is_plausible_mouth_box(mouth, left_eye, right_eye, image_width, image_height):
+        return repaired_masks
+
+    inferred_mouth_box = _infer_missing_face_part_box(
+        "mouth",
+        left_eye,
+        right_eye,
+        image_width,
+        image_height,
+    )
+    repaired_masks["mouth"] = _ellipse_mask_from_box(
+        inferred_mouth_box,
+        image_width,
+        image_height,
+    )
+    repaired_masks["nose"] = _build_synthetic_nose_mask(repaired_masks, image_width, image_height)
+    logger.warning(
+        "Repaired unstable mouth mask with inferred geometry. detected=%s inferred=%s",
+        asdict(mouth),
+        asdict(inferred_mouth_box),
+    )
+    return repaired_masks
+
+
+def _build_synthetic_nose_mask(
+    part_masks: dict[str, np.ndarray],
+    image_width: int,
+    image_height: int,
+) -> np.ndarray:
+    left_eye = _bbox_from_mask(_as_binary_mask(part_masks["left_eye"]))
+    right_eye = _bbox_from_mask(_as_binary_mask(part_masks["right_eye"]))
+    nose_box = _infer_missing_face_part_box(
+        "nose",
+        left_eye,
+        right_eye,
+        image_width,
+        image_height,
+    )
+    return _ellipse_mask_from_box(nose_box, image_width, image_height)
+
+
+def _sample_face_reference_colors(
+    rgb: np.ndarray,
+    part_masks: dict[str, np.ndarray],
+) -> list[np.ndarray]:
+    colors: list[np.ndarray] = []
+    for name in ("left_eye", "right_eye", "mouth"):
+        pixels = rgb[_as_binary_mask(part_masks[name]) > 0]
+        if pixels.size == 0:
+            continue
+        colors.append(np.median(pixels.astype(np.int16), axis=0))
+    return colors
 
 
 def _ellipse_mask_from_box(
@@ -673,31 +889,59 @@ def _expand_box(
     return _clamp_box(expanded, image_width, image_height)
 
 
-@lru_cache(maxsize=1)
 def _load_grounding_dino():
+    global _grounding_dino_model
+
+    if _grounding_dino_model is not None:
+        return _grounding_dino_model
+
     import torch
     from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor
 
-    if torch.cuda.is_available():
-        device = "cuda"
-    elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
-        device = "mps"
-    else:
-        device = "cpu"
+    with _grounding_dino_lock:
+        if _grounding_dino_model is not None:
+            return _grounding_dino_model
 
-    try:
-        processor = AutoProcessor.from_pretrained(GROUNDING_DINO_MODEL_ID, local_files_only=True)
-        model = AutoModelForZeroShotObjectDetection.from_pretrained(
+        started_at = time.perf_counter()
+        if torch.cuda.is_available():
+            device = "cuda"
+        elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+            device = "mps"
+        else:
+            device = "cpu"
+
+        try:
+            logger.info(
+                "GroundingDINO 얼굴 파츠 탐지 모델 로드를 시작합니다. 모델=%s 장치=%s 로컬파일만사용=%s",
+                GROUNDING_DINO_MODEL_ID,
+                device,
+                True,
+            )
+            processor = AutoProcessor.from_pretrained(GROUNDING_DINO_MODEL_ID, local_files_only=True)
+            model = AutoModelForZeroShotObjectDetection.from_pretrained(
+                GROUNDING_DINO_MODEL_ID,
+                local_files_only=True,
+            ).to(device)
+        except OSError:
+            logger.info(
+                "GroundingDINO 얼굴 파츠 탐지 모델 로드를 시작합니다. 모델=%s 장치=%s 로컬파일만사용=%s",
+                GROUNDING_DINO_MODEL_ID,
+                device,
+                False,
+            )
+            processor = AutoProcessor.from_pretrained(GROUNDING_DINO_MODEL_ID)
+            model = AutoModelForZeroShotObjectDetection.from_pretrained(
+                GROUNDING_DINO_MODEL_ID,
+            ).to(device)
+        model.eval()
+        logger.info(
+            "GroundingDINO 얼굴 파츠 탐지 모델 로드 완료. 모델=%s 장치=%s 소요시간Ms=%s",
             GROUNDING_DINO_MODEL_ID,
-            local_files_only=True,
-        ).to(device)
-    except OSError:
-        processor = AutoProcessor.from_pretrained(GROUNDING_DINO_MODEL_ID)
-        model = AutoModelForZeroShotObjectDetection.from_pretrained(
-            GROUNDING_DINO_MODEL_ID,
-        ).to(device)
-    model.eval()
-    return model, processor, device
+            device,
+            int((time.perf_counter() - started_at) * 1000),
+        )
+        _grounding_dino_model = (model, processor, device)
+        return _grounding_dino_model
 
 
 def _post_process_grounded_detection(
@@ -726,26 +970,54 @@ def _post_process_grounded_detection(
         )[0]
 
 
-@lru_cache(maxsize=1)
 def _load_sam():
+    global _sam_model
+
+    if _sam_model is not None:
+        return _sam_model
+
     import torch
     from transformers import SamModel, SamProcessor
 
-    if torch.cuda.is_available():
-        device = "cuda"
-    elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
-        device = "mps"
-    else:
-        device = "cpu"
+    with _sam_lock:
+        if _sam_model is not None:
+            return _sam_model
 
-    try:
-        processor = SamProcessor.from_pretrained(SAM_MODEL_ID, local_files_only=True)
-        model = SamModel.from_pretrained(SAM_MODEL_ID, local_files_only=True).to(device)
-    except OSError:
-        processor = SamProcessor.from_pretrained(SAM_MODEL_ID)
-        model = SamModel.from_pretrained(SAM_MODEL_ID).to(device)
-    model.eval()
-    return model, processor, device
+        started_at = time.perf_counter()
+        if torch.cuda.is_available():
+            device = "cuda"
+        elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+            device = "mps"
+        else:
+            device = "cpu"
+
+        try:
+            logger.info(
+                "SAM 얼굴 파츠 분할 모델 로드를 시작합니다. 모델=%s 장치=%s 로컬파일만사용=%s",
+                SAM_MODEL_ID,
+                device,
+                True,
+            )
+            processor = SamProcessor.from_pretrained(SAM_MODEL_ID, local_files_only=True)
+            model = SamModel.from_pretrained(SAM_MODEL_ID, local_files_only=True).to(device)
+        except OSError:
+            logger.info(
+                "SAM 얼굴 파츠 분할 모델 로드를 시작합니다. 모델=%s 장치=%s 로컬파일만사용=%s",
+                SAM_MODEL_ID,
+                device,
+                False,
+            )
+            processor = SamProcessor.from_pretrained(SAM_MODEL_ID)
+            model = SamModel.from_pretrained(SAM_MODEL_ID).to(device)
+        model.eval()
+        logger.info(
+            "SAM 얼굴 파츠 분할 모델 로드 완료. 모델=%s 장치=%s 소요시간Ms=%s",
+            SAM_MODEL_ID,
+            device,
+            int((time.perf_counter() - started_at) * 1000),
+        )
+        _sam_model = (model, processor, device)
+        return _sam_model
 
 
 def _select_sam_mask(candidate_masks: np.ndarray, candidate_scores: np.ndarray) -> np.ndarray:
@@ -827,7 +1099,7 @@ def _feature_to_manifest(
 def _bbox_from_mask(mask: np.ndarray) -> BoundingBox:
     ys, xs = np.where(mask > 0)
     if len(xs) == 0 or len(ys) == 0:
-        raise LLMException(message="눈코입 파츠 마스크가 비어 있습니다.")
+        raise LLMException(message="인코딩된 파츠 마스크가 비어 있습니다.")
 
     x1 = int(xs.min())
     y1 = int(ys.min())
@@ -841,25 +1113,41 @@ def _save_masked_part_crop(
     mask: np.ndarray,
     box: BoundingBox,
     output_path: Path,
+    replacement_color: np.ndarray | None = None,
 ) -> FacePartImage:
-    # 원본 RGB crop에 SAM 마스크를 alpha 채널로 입혀 투명 배경 파츠 PNG를 저장합니다.
+    # 원본 RGB crop에 파츠 마스크를 alpha 채널로 입혀 투명 배경 PNG를 저장합니다.
+    # 코는 생성 이미지에서 잘라낸 파츠가 아니라 합성 마스크를 같은 저장 경로로 통과시킵니다.
     crop = image.crop((box.x, box.y, box.x + box.width, box.y + box.height)).convert("RGBA")
     alpha = mask[box.y : box.y + box.height, box.x : box.x + box.width]
     crop_array = np.array(crop)
     crop_array[:, :, 3] = alpha
+    if replacement_color is not None:
+        crop_array[alpha > 0, :3] = np.asarray(replacement_color, dtype=np.uint8)
     crop_array[alpha == 0, :3] = 0
     crop = Image.fromarray(crop_array, mode="RGBA")
     crop.save(output_path)
     return _saved_image_from_path(output_path)
 
 
+def _pick_nose_replacement_color(
+    rgb: np.ndarray,
+    part_masks: dict[str, np.ndarray],
+) -> np.ndarray | None:
+    colors = _sample_face_reference_colors(rgb, part_masks)
+    if not colors:
+        return None
+    color = np.median(np.vstack(colors), axis=0)
+    return np.clip(color, 0, 255).astype(np.uint8)
+
+
 def _save_inpainted_image(
     rgb: np.ndarray,
+    alpha: np.ndarray,
     part_masks: dict[str, np.ndarray],
     output_dir: Path,
     output_path: Path,
 ) -> FacePartImage:
-    # 파츠 마스크를 합쳐 LaMa 입력 마스크를 만들고 디버깅용 마스크 이미지도 함께 저장합니다.
+    # 파츠 마스크를 합쳐 LaMa 입력 마스크를 만들고 디버깅용 마스크 이미지를 함께 저장합니다.
     mask = np.zeros(rgb.shape[:2], dtype=np.uint8)
     parts_mask = np.zeros(rgb.shape[:2], dtype=np.uint8)
 
@@ -868,17 +1156,120 @@ def _save_inpainted_image(
         expanded_part_mask = _dilate_mask(part_masks[name], size=11)
         mask = np.maximum(mask, expanded_part_mask)
 
+    nose_bridge_mask = _build_nose_bridge_inpaint_mask(part_masks, rgb.shape[1], rgb.shape[0])
+    face_region_mask = _build_face_region_inpaint_mask(part_masks, rgb.shape[1], rgb.shape[0])
+    mask = np.maximum(mask, nose_bridge_mask)
+    mask = np.maximum(mask, face_region_mask)
     mask = _close_mask(mask, size=7)
     mask = _dilate_mask(mask, size=13)
     Image.fromarray(mask).convert("L").save(output_dir / "inpaint_mask.png")
     Image.fromarray(parts_mask).convert("L").save(output_dir / "parts_mask.png")
+    Image.fromarray(nose_bridge_mask).convert("L").save(output_dir / "nose_bridge_mask.png")
+    Image.fromarray(face_region_mask).convert("L").save(output_dir / "face_region_mask.png")
 
     lama_output = _try_lama_inpaint(rgb, mask)
     if lama_output is None:
         raise LLMException(message="LaMa 인페인팅에 실패했습니다.")
 
-    Image.fromarray(lama_output).save(output_path)
+    rgba_output = np.dstack([lama_output, alpha.astype(np.uint8)])
+    rgba_output[rgba_output[:, :, 3] == 0, :3] = 0
+    Image.fromarray(rgba_output, mode="RGBA").save(output_path)
     return _saved_image_from_path(output_path)
+
+
+def _build_nose_bridge_inpaint_mask(
+    part_masks: dict[str, np.ndarray],
+    image_width: int,
+    image_height: int,
+) -> np.ndarray:
+    # Defense-in-depth for image models that ignore the "empty center" prompt:
+    # always inpaint the central band between the eyes and mouth before adding
+    # our runtime-synthesized nose asset.
+    left_eye = _bbox_from_mask(_as_binary_mask(part_masks["left_eye"]))
+    right_eye = _bbox_from_mask(_as_binary_mask(part_masks["right_eye"]))
+    mouth = _bbox_from_mask(_as_binary_mask(part_masks["mouth"]))
+
+    left_eye_center_x = left_eye.x + left_eye.width / 2
+    right_eye_center_x = right_eye.x + right_eye.width / 2
+    eye_center_x = (left_eye_center_x + right_eye_center_x) / 2
+    eye_distance = max(1.0, abs(right_eye_center_x - left_eye_center_x))
+    eye_bottom = max(left_eye.y + left_eye.height, right_eye.y + right_eye.height)
+    mouth_top = mouth.y
+
+    top = min(eye_bottom, mouth_top)
+    bottom = max(eye_bottom, mouth_top)
+    if bottom - top < image_height * 0.015:
+        bottom = top + max(12, int(round(image_height * 0.035)))
+
+    bridge_width = max(24, int(round(eye_distance * 0.72)))
+    pad_y = max(12, int(round((bottom - top) * 0.32)))
+    box = _clamp_box(
+        BoundingBox(
+            x=int(round(eye_center_x - bridge_width / 2)),
+            y=int(round(top - pad_y)),
+            width=bridge_width,
+            height=int(round((bottom - top) + pad_y * 2)),
+        ),
+        image_width,
+        image_height,
+    )
+
+    mask = Image.new("L", (image_width, image_height), 0)
+    draw = ImageDraw.Draw(mask)
+    radius = max(8, min(box.width, box.height) // 4)
+    draw.rounded_rectangle(
+        (
+            box.x,
+            box.y,
+            box.x + box.width,
+            box.y + box.height,
+        ),
+        radius=radius,
+        fill=255,
+    )
+    return np.array(mask, dtype=np.uint8)
+
+
+def _build_face_region_inpaint_mask(
+    part_masks: dict[str, np.ndarray],
+    image_width: int,
+    image_height: int,
+) -> np.ndarray:
+    boxes = [_bbox_from_mask(_as_binary_mask(part_masks[name])) for name in FACE_PART_NAMES]
+    left = min(box.x for box in boxes)
+    top = min(box.y for box in boxes)
+    right = max(box.x + box.width for box in boxes)
+    bottom = max(box.y + box.height for box in boxes)
+
+    face_width = right - left
+    face_height = bottom - top
+    pad_x = max(18, int(round(face_width * 0.22)))
+    pad_y = max(18, int(round(face_height * 0.28)))
+    box = _clamp_box(
+        BoundingBox(
+            x=left - pad_x,
+            y=top - pad_y,
+            width=face_width + pad_x * 2,
+            height=face_height + pad_y * 2,
+        ),
+        image_width,
+        image_height,
+    )
+
+    mask = Image.new("L", (image_width, image_height), 0)
+    draw = ImageDraw.Draw(mask)
+    radius = max(10, min(box.width, box.height) // 5)
+    draw.rounded_rectangle(
+        (
+            box.x,
+            box.y,
+            box.x + box.width,
+            box.y + box.height,
+        ),
+        radius=radius,
+        fill=255,
+    )
+    return np.array(mask, dtype=np.uint8)
 
 
 def _try_lama_inpaint(rgb: np.ndarray, mask: np.ndarray) -> np.ndarray | None:
@@ -896,13 +1287,28 @@ def _try_lama_inpaint(rgb: np.ndarray, mask: np.ndarray) -> np.ndarray | None:
         return None
 
 
-@lru_cache(maxsize=1)
 def _load_lama():
-    _ensure_lama_cv2_compatibility()
+    global _lama_model
 
-    from simple_lama_inpainting import SimpleLama
+    if _lama_model is not None:
+        return _lama_model
 
-    return SimpleLama()
+    with _lama_lock:
+        if _lama_model is not None:
+            return _lama_model
+
+        started_at = time.perf_counter()
+        _ensure_lama_cv2_compatibility()
+
+        from simple_lama_inpainting import SimpleLama
+
+        logger.info("LaMa 얼굴 파츠 제거 인페인팅 모델 로드를 시작합니다.")
+        _lama_model = SimpleLama()
+        logger.info(
+            "LaMa 얼굴 파츠 제거 인페인팅 모델 로드 완료. 소요시간Ms=%s",
+            int((time.perf_counter() - started_at) * 1000),
+        )
+        return _lama_model
 
 
 def _ensure_lama_cv2_compatibility() -> None:
@@ -968,7 +1374,7 @@ def _save_animation_manifest(
     inpainted_image: FacePartImage,
     output_path: Path,
 ) -> None:
-    # 프론트에서 몸통/파츠를 다시 조립하고 감정 애니메이션을 적용할 때 쓰는 manifest입니다.
+    # 프론트에서 몸통/파츠를 다시 조립하고 감정 애니메이션을 적용할 때 사용하는 manifest입니다.
     parts = []
     for name in FACE_PART_NAMES:
         box = boxes[name]

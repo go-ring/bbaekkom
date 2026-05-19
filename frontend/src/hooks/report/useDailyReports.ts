@@ -11,5 +11,7 @@ export function useDailyReports({ profileId, date }: UseDailyReportsParams) {
         date,
       }),
     enabled: Boolean(profileId && date),
+    refetchOnMount: 'always',
+    staleTime: 0,
   });
 }

@@ -11,4 +11,5 @@ public class ChatCreateResponse {
 
     private final String chatSessionId;
     private final CharacterRenderResourceResponse character;
+    private final ChatSmartThingsReadinessResponse smartThings;
 }
