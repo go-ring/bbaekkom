@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Image, Platform, StyleSheet, Text, View } from 'react-native';
+import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   type SharedValue,
@@ -11,6 +11,8 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
+
+import LeftArrowIcon from '../../assets/icons/arrow/leftArrowIcon.svg';
 
 const BEAR_PEEK_IMAGE = require('../../assets/images/mascot/mascot-bear-peek-loading.png');
 const FIRE_PET_IMAGE = require('../../assets/images/mascot/mascot-fire-wave-loading.png');
@@ -26,6 +28,7 @@ const CAFE_FONT_FAMILY = Platform.select({
 type CharacterCreationLoadingScreenProps = {
   imageUri?: string | null;
   isComplete?: boolean;
+  onBack?: () => void;
   onCompleteAnimationEnd?: () => void;
 };
 
@@ -46,6 +49,7 @@ const SPARKLES = [
 function CharacterCreationLoadingScreen({
   imageUri,
   isComplete = false,
+  onBack,
   onCompleteAnimationEnd,
 }: CharacterCreationLoadingScreenProps) {
   const [messageIndex, setMessageIndex] = useState(0);
@@ -242,6 +246,22 @@ function CharacterCreationLoadingScreen({
 
   return (
     <View style={styles.screen}>
+      {onBack ? (
+        <View pointerEvents="box-none" style={styles.backButtonLayer}>
+          <Pressable
+            accessibilityLabel="뒤로 가기"
+            accessibilityRole="button"
+            hitSlop={12}
+            onPress={onBack}
+            style={({ pressed }) => [
+              styles.backButton,
+              pressed && styles.backButtonPressed,
+            ]}
+          >
+            <LeftArrowIcon height={30} width={30} />
+          </Pressable>
+        </View>
+      ) : null}
       <Animated.View style={[styles.glow, glowStyle]} />
       <View style={styles.stage}>
         {SPARKLES.map((sparkle) => (
@@ -368,6 +388,26 @@ const styles = StyleSheet.create({
     right: -82,
     width: 228,
     zIndex: 2,
+  },
+  backButton: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.82)',
+    borderRadius: 24,
+    height: 48,
+    justifyContent: 'center',
+    width: 48,
+  },
+  backButtonLayer: {
+    alignItems: 'flex-start',
+    left: 0,
+    paddingHorizontal: 24,
+    position: 'absolute',
+    right: 0,
+    top: 20,
+    zIndex: 10,
+  },
+  backButtonPressed: {
+    opacity: 0.72,
   },
   emptyObject: {
     alignItems: 'center',

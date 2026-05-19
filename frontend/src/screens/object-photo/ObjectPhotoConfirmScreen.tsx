@@ -44,9 +44,13 @@ const HARD_SHADOW_OFFSET = {
 
 type ObjectPhotoConfirmScreenProps = {
   navigate: (screen: ScreenName) => void;
+  onBack: () => void;
 };
 
-function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
+function ObjectPhotoConfirmScreen({
+  navigate,
+  onBack,
+}: ObjectPhotoConfirmScreenProps) {
   const [characterName, setCharacterName] = useState('');
   const [creationErrorMessage, setCreationErrorMessage] = useState('');
   const [isCreationErrorModalVisible, setIsCreationErrorModalVisible] =
@@ -320,7 +324,12 @@ function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
     navigate('Home');
   }
 
-  function handleBackHomePress() {
+  function handleBackPress() {
+    clearSelectedImage();
+    onBack();
+  }
+
+  function handleLoadingBackPress() {
     clearSelectedImage();
     navigate('Home');
   }
@@ -341,6 +350,7 @@ function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
       <CharacterCreationLoadingScreen
         imageUri={displayImageUri}
         isComplete={!isCreatingCharacter && hasCreatedCharacter}
+        onBack={handleLoadingBackPress}
         onCompleteAnimationEnd={() => setIsCreationLoadingVisible(false)}
       />
     );
@@ -353,7 +363,7 @@ function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
         character={createdCharacter}
         characterName={characterName}
         isSavingName={isSavingName}
-        onBackHome={handleBackHomePress}
+        onBack={handleBackPress}
         onChangeName={setCharacterName}
         onSaveName={() => nameMutation.mutate()}
         trimmedNameLength={trimmedName.length}
@@ -363,7 +373,7 @@ function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
 
   return (
     <View className="flex-1 bg-background-base">
-      <DetailHeader title="캐릭터 생성" onBack={handleBackHomePress} />
+      <DetailHeader title="캐릭터 생성" onBack={handleBackPress} />
 
       <View className="flex-1 bg-background-base px-6 pb-9 pt-10">
         <View className="flex-1">
@@ -419,7 +429,7 @@ function ObjectPhotoConfirmScreen({ navigate }: ObjectPhotoConfirmScreenProps) {
                 <ConfirmActionButton
                   disabled={isBusy}
                   label={isCheckingCandidate ? '확인 중...' : '홈으로'}
-                  onPress={handleBackHomePress}
+                  onPress={handleBackPress}
                   variant="primary"
                 />
               )}
@@ -477,7 +487,7 @@ function CharacterCreationResultView({
   character,
   characterName,
   isSavingName,
-  onBackHome,
+  onBack,
   onChangeName,
   onSaveName,
   trimmedNameLength,
@@ -486,7 +496,7 @@ function CharacterCreationResultView({
   character: CreateCharacterResult;
   characterName: string;
   isSavingName: boolean;
-  onBackHome: () => void;
+  onBack: () => void;
   onChangeName: (name: string) => void;
   onSaveName: () => void;
   trimmedNameLength: number;
@@ -523,7 +533,7 @@ function CharacterCreationResultView({
       className="flex-1 bg-background-base"
       keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}
     >
-      <DetailHeader title="새 친구 완성" onBack={onBackHome} />
+      <DetailHeader title="새 친구 완성" onBack={onBack} />
 
       <ScrollView
         ref={scrollViewRef}

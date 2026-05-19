@@ -471,8 +471,10 @@ function AppContent() {
 
       switch (activeScreen) {
         case 'Conversation':
-        case 'ObjectPhotoConfirm':
           navigate('Home');
+          return true;
+        case 'ObjectPhotoConfirm':
+          goBack();
           return true;
         case 'ObjectInAppCamera':
           navigate(cameraBackScreen);
@@ -994,7 +996,7 @@ function CurrentScreen({
         />
       );
     case 'ObjectPhotoConfirm':
-      return <ObjectPhotoConfirmScreen navigate={navigate} />;
+      return <ObjectPhotoConfirmScreen navigate={navigate} onBack={goBack} />;
     case 'Home':
     default:
       return (
