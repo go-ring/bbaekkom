@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -30,4 +31,9 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
             @Param("profileId") Long profileId,
             @Param("startDate") LocalDateTime startDate,
             @Param("endDate") LocalDateTime endDate);
+
+    boolean existsByProfileIdAndPeriodStartDateAndPeriodEndDate(
+            Long profileId,
+            LocalDate periodStartDate,
+            LocalDate periodEndDate);
 }

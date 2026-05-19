@@ -115,9 +115,13 @@ public class ChatAiMessageResponse {
 - AI 서버 요청/응답 DTO는 해당 도메인의 `client/dto/request`, `client/dto/response` 패키지 하위에 둡니다.
   - 예: `domain/chat/client/dto/request`
   - 예: `domain/chat/client/dto/response`
-- AI 서버 통신 구현체는 해당 도메인의 `client` 패키지에 둡니다.
+- AI 서버 통신은 URI 단위로 client/interface를 분리하지 않고, 외부 서버 또는 도메인 단위 client로 관리합니다.
   - 예: `domain/chat/client/ChatAiClient.java`
   - 예: `domain/chat/client/ChatAiHttpClient.java`
+- 하나의 도메인에서 같은 AI 서버의 여러 API를 호출하는 경우, 하나의 client 인터페이스와 구현체에 도메인 행위 단위 메서드로 정의합니다.
+  - 예: `initializeSession`, `processMessage`, `finalizeSession`
+  - 금지 예: `ChatAiInitClient`, `ChatAiMessageClient`, `ChatAiFinalizeClient`처럼 단순 URI별 client를 별도 생성
+- 공통 예외 매핑, timeout 판별, AI 공통 응답 검증은 각 메서드마다 중복 구현하지 않습니다. 필요한 경우 helper/component로 분리하거나 같은 구현체 내부 private 공통 메서드로 최소화합니다.
 - Service 계층은 WebClient 구현체에 직접 의존하지 않고, 도메인 client 인터페이스에 의존합니다.
 - WebClient 설정은 `config` 패키지에서 관리합니다.
 - AI 서버 `base-url`, timeout 등 외부 설정은 YAML과 환경 변수로 관리합니다.

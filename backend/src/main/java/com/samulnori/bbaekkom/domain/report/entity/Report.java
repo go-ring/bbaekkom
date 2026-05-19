@@ -12,6 +12,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -30,8 +31,6 @@ public class Report {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "profile_id", nullable = false)
     private Profile profile;
-
-
 
     @Column(name = "period_start_date", nullable = false)
     private LocalDate periodStartDate;
@@ -65,4 +64,30 @@ public class Report {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
+
+    public static Report create(
+            Profile profile,
+            LocalDate periodStartDate,
+            LocalDate periodEndDate,
+            Integer totalChatSessions,
+            Integer totalChatDurationSeconds,
+            Integer totalWordsSpoken,
+            String parentingRecommendationSummary,
+            String emotionSummary,
+            String developmentSummary) {
+        Report report = new Report();
+        report.profile = profile;
+        report.periodStartDate = periodStartDate;
+        report.periodEndDate = periodEndDate;
+        report.totalChatSessions = totalChatSessions;
+        report.totalChatDurationSeconds = totalChatDurationSeconds;
+        report.daysAfterBirth = (int) ChronoUnit.DAYS.between(profile.getBirthDate(), periodEndDate);
+        report.developmentLevelSnapshot = profile.getDevelopmentLevel();
+        report.totalWordsSpoken = totalWordsSpoken;
+        report.parentingRecommendationSummary = parentingRecommendationSummary;
+        report.emotionSummary = emotionSummary;
+        report.developmentSummary = developmentSummary;
+        report.createdAt = LocalDateTime.now();
+        return report;
+    }
 }

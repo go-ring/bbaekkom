@@ -11,8 +11,10 @@ import java.time.LocalDateTime;
 public class CharacterDetailResponse {
     private final Long characterId;
     private final Long personalityId;
+    private final CharacterPersonalityResponse personality;
     private final String characterName;
     private final String objectName;
+    private final String speakingStyle;
     private final String characterImageUrl;
     private final String thumbnailImageUrl;
     private final LocalDateTime lastChatAt;
@@ -24,8 +26,10 @@ public class CharacterDetailResponse {
         return CharacterDetailResponse.builder()
                 .characterId(character.getId())
                 .personalityId(character.getPersonality().getId())
+                .personality(CharacterPersonalityResponse.from(character.getPersonality()))
                 .characterName(character.getCharacterName())
                 .objectName(character.getObjectName())
+                .speakingStyle(character.getSpeakingStyle())
                 .characterImageUrl(character.getCharacterImageUrl())
                 .thumbnailImageUrl(character.getThumbnailImageUrl())
                 .lastChatAt(character.getLastChatAt())

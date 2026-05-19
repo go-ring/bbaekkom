@@ -4,7 +4,9 @@ import binascii
 import json
 import logging
 import re
+import shutil
 import struct
+import time
 import uuid
 import zlib
 from dataclasses import dataclass
@@ -17,8 +19,11 @@ from urllib.request import Request, urlopen
 from fastapi import UploadFile
 from PIL import Image
 
+from app.core.concurrency import CHARACTER_IMAGE_SEMAPHORE
 from app.core.config import settings
+from app.core.executors import run_cpu_io, run_external_api
 from app.core.exceptions import LLMException, ValidationException
+from app.domains.vision_generator.background_removal import remove_background_with_birefnet
 from app.domains.vision_generator.face_parts import extract_face_assets
 from app.domains.vision_generator.prompts import DEFAULT_CHARACTER_PROMPT
 from app.domains.vision_generator.schemas import (
@@ -45,11 +50,12 @@ ALLOWED_IMAGE_CONTENT_TYPES = {
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 GEMINI_PROVIDER = "gemini"
 GEMINI_IMAGE_MODEL = "gemini-2.5-flash-image"
-GPT_IMAGE_PROVIDER = "gpt-image-1-mini"
+GPT_IMAGE_PROVIDER = "gpt-image-1.5"
 GPT_IMAGE_SIZE = "1024x1024"
 DEFAULT_IMAGE_PROVIDER = GPT_IMAGE_PROVIDER
 GPT_IMAGE_RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 GPT_IMAGE_MAX_ATTEMPTS = 2
+GPT_IMAGE_QUALITY_MAX_ATTEMPTS = 2
 GPT_IMAGE_MAX_RETRY_DELAY_SECONDS = 60
 GPT_IMAGE_DEFAULT_RETRY_DELAY_SECONDS = 5
 
@@ -101,7 +107,10 @@ async def generate_character_image_data(
         provider=DEFAULT_IMAGE_PROVIDER,
         image=uploaded_image,
     )
-    return _build_character_generation_data(generated_image)
+    try:
+        return await run_cpu_io(_build_character_generation_data, generated_image)
+    finally:
+        _cleanup_generated_image_artifacts(generated_image)
 
 
 async def generate_gpt_character_image(
@@ -111,9 +120,28 @@ async def generate_gpt_character_image(
         raise ValidationException(message="GMS_KEY가 설정되어 있지 않습니다.")
 
     final_prompt = _build_prompt()
-    response_json = await _post_to_gpt_image_edit_with_retry(image, final_prompt)
-    image = _extract_gpt_generated_image(response_json)
-    return _attach_saved_image_metadata(image), final_prompt
+    for attempt in range(1, GPT_IMAGE_QUALITY_MAX_ATTEMPTS + 1):
+        response_json = await _post_to_gpt_image_edit_with_retry(image, final_prompt)
+        generated_image = _extract_gpt_generated_image(response_json)
+
+        try:
+            return await run_cpu_io(_attach_saved_image_metadata, generated_image), final_prompt
+        except LLMException as error:
+            if (error.data or {}).get("reason") != "invalid_face_layout":
+                raise
+
+            _cleanup_generated_image_artifacts(generated_image)
+            if attempt >= GPT_IMAGE_QUALITY_MAX_ATTEMPTS:
+                raise
+
+            logger.warning(
+                "Regenerating GPT character image after invalid face layout. attempt=%s/%s data=%s",
+                attempt,
+                GPT_IMAGE_QUALITY_MAX_ATTEMPTS,
+                error.data,
+            )
+
+    raise LLMException(message="유효한 캐릭터 얼굴 배치를 생성하지 못했습니다.")
 
 
 async def _post_to_gpt_image_edit_with_retry(
@@ -122,7 +150,22 @@ async def _post_to_gpt_image_edit_with_retry(
 ) -> dict:
     for attempt in range(1, GPT_IMAGE_MAX_ATTEMPTS + 1):
         try:
-            return await asyncio.to_thread(_post_to_gpt_image_edit, image, prompt)
+            queue_wait_started_at = time.perf_counter()
+            async with CHARACTER_IMAGE_SEMAPHORE:
+                queue_wait_ms = int((time.perf_counter() - queue_wait_started_at) * 1000)
+                request_started_at = time.perf_counter()
+                logger.info(
+                    "Character image concurrency acquired - provider=%s queueWaitMs=%s",
+                    GPT_IMAGE_PROVIDER,
+                    queue_wait_ms,
+                )
+                response = await run_external_api(_post_to_gpt_image_edit, image, prompt)
+                logger.info(
+                    "Character image external call completed - provider=%s elapsedMs=%s",
+                    GPT_IMAGE_PROVIDER,
+                    int((time.perf_counter() - request_started_at) * 1000),
+                )
+                return response
         except LLMException as error:
             status_code = (error.data or {}).get("status_code")
             if (
@@ -141,7 +184,7 @@ async def _post_to_gpt_image_edit_with_retry(
             )
             await asyncio.sleep(delay_seconds)
 
-    raise LLMException(message="gpt-image-1-mini edit API 호출 재시도에 실패했습니다.")
+    raise LLMException(message="gpt-image-1.5 edit API 호출 재시도에 실패했습니다.")
 
 
 async def generate_character_image(
@@ -158,9 +201,23 @@ async def generate_character_image(
         prompt=final_prompt,
     )
 
-    response_json = await asyncio.to_thread(_post_to_gms, payload)
+    queue_wait_started_at = time.perf_counter()
+    async with CHARACTER_IMAGE_SEMAPHORE:
+        queue_wait_ms = int((time.perf_counter() - queue_wait_started_at) * 1000)
+        request_started_at = time.perf_counter()
+        logger.info(
+            "Character image concurrency acquired - provider=%s queueWaitMs=%s",
+            GEMINI_PROVIDER,
+            queue_wait_ms,
+        )
+        response_json = await run_external_api(_post_to_gms, payload)
+        logger.info(
+            "Character image external call completed - provider=%s elapsedMs=%s",
+            GEMINI_PROVIDER,
+            int((time.perf_counter() - request_started_at) * 1000),
+        )
     image = _extract_generated_image(response_json)
-    return _attach_saved_image_metadata(image), final_prompt
+    return await run_cpu_io(_attach_saved_image_metadata, image), final_prompt
 
 
 async def _generate_image_by_provider(
@@ -254,12 +311,52 @@ def _attach_saved_image_metadata(
     image: GeneratedCharacterImage,
 ) -> GeneratedCharacterImage:
     saved_image = _save_generated_image(image)
+    logger.info("Generated character image saved. path=%s", saved_image.file_path)
+    processing_image = _remove_generated_background(saved_image)
     image.saved = True
-    image.file_path = saved_image.file_path
-    image.file_name = saved_image.file_name
-    image.file_size_bytes = saved_image.file_size_bytes
-    _attach_face_assets(image, saved_image)
+    image.file_path = processing_image.file_path
+    image.file_name = processing_image.file_name
+    image.file_size_bytes = processing_image.file_size_bytes
+    logger.info("Extracting face assets from generated character image. path=%s", processing_image.file_path)
+    _attach_face_assets(image, processing_image)
     return image
+
+
+def _remove_generated_background(saved_image: SavedImage) -> SavedImage:
+    if not settings.vision_generator_background_removal_enabled:
+        return saved_image
+
+    transparent_path = Path(saved_image.file_path).with_suffix(".png")
+    try:
+        removed = remove_background_with_birefnet(
+            source_path=saved_image.file_path,
+            output_path=transparent_path,
+        )
+    except Exception as error:
+        logger.exception(
+            "Failed to remove background from generated image. image_path=%s",
+            saved_image.file_path,
+        )
+        raise LLMException(message="캐릭터 이미지 배경 제거에 실패했습니다.") from error
+
+    original_path = Path(saved_image.file_path)
+    removed_path = Path(removed.file_path)
+    # 배경 제거 결과는 PNG로 저장합니다. 원본과 결과 경로가 다를 때만 생성 직후 원본 파일을 정리합니다.
+    if original_path != removed_path:
+        try:
+            original_path.unlink(missing_ok=True)
+        except OSError:
+            logger.warning(
+                "Failed to delete original generated image after background removal. image_path=%s",
+                original_path,
+                exc_info=True,
+            )
+
+    return SavedImage(
+        file_path=removed.file_path,
+        file_name=removed.file_name,
+        file_size_bytes=removed.file_size_bytes,
+    )
 
 
 def _attach_face_assets(
@@ -308,6 +405,188 @@ def _attach_face_assets(
     )
     image.face_metadata_path = assets.metadata_path
     image.animation_manifest_path = assets.animation_manifest_path
+    _normalize_face_layout(image.face_position, saved_image.file_path)
+    _validate_face_layout(image.face_position, saved_image.file_path)
+
+
+def _normalize_face_layout(
+    face_position: dict[str, FacePartPosition],
+    image_path: str,
+) -> None:
+    required_parts = {"left_eye", "right_eye", "nose", "mouth"}
+    if required_parts - set(face_position):
+        return
+
+    with Image.open(image_path) as source_image:
+        image_width, image_height = source_image.size
+
+    nose = face_position["nose"]
+    mouth = face_position["mouth"]
+    nose_box = nose.bbox
+    mouth_box = mouth.bbox
+    min_gap = _minimum_nose_mouth_gap(nose_box, image_height)
+    target_mouth_top = nose_box.y + nose_box.height + min_gap
+    actual_mouth_top = mouth_box.y
+    overlap_area = _bbox_overlap_area(nose_box, mouth_box)
+
+    if overlap_area == 0 and actual_mouth_top >= target_mouth_top:
+        return
+
+    adjusted_mouth_y = min(target_mouth_top, image_height - mouth_box.height)
+    if adjusted_mouth_y <= nose_box.y + nose_box.height:
+        return
+
+    adjusted_mouth_x = _clamp(
+        nose.x - mouth_box.width // 2,
+        0,
+        max(0, image_width - mouth_box.width),
+    )
+    _move_face_part(
+        mouth,
+        x=adjusted_mouth_x,
+        y=adjusted_mouth_y,
+        image_width=image_width,
+        image_height=image_height,
+    )
+
+
+def _validate_face_layout(
+    face_position: dict[str, FacePartPosition],
+    image_path: str,
+) -> None:
+    required_parts = {"left_eye", "right_eye", "nose", "mouth"}
+    missing_parts = sorted(required_parts - set(face_position))
+    if missing_parts:
+        raise LLMException(
+            message="캐릭터 얼굴 파츠를 모두 찾지 못했습니다.",
+            data={"reason": "invalid_face_layout", "missing_parts": missing_parts},
+        )
+
+    with Image.open(image_path) as source_image:
+        _width, image_height = source_image.size
+
+    nose = face_position["nose"].bbox
+    mouth = face_position["mouth"].bbox
+    overlap_area = _bbox_overlap_area(nose, mouth)
+    if overlap_area > 0:
+        raise LLMException(
+            message="캐릭터 코와 입이 겹쳐져 있습니다.",
+            data={
+                "reason": "invalid_face_layout",
+                "issue": "nose_mouth_overlap",
+                "overlap_area": overlap_area,
+                "nose_bbox": nose.model_dump(),
+                "mouth_bbox": mouth.model_dump(),
+            },
+        )
+
+    nose_bottom = nose.y + nose.height
+    mouth_top = mouth.y
+    min_gap = _minimum_nose_mouth_gap(nose, image_height)
+    actual_gap = mouth_top - nose_bottom
+    if actual_gap < min_gap:
+        raise LLMException(
+            message="캐릭터 코와 입 사이 간격이 너무 좁습니다.",
+            data={
+                "reason": "invalid_face_layout",
+                "issue": "nose_mouth_gap_too_small",
+                "actual_gap": actual_gap,
+                "min_gap": min_gap,
+                "nose_bbox": nose.model_dump(),
+                "mouth_bbox": mouth.model_dump(),
+            },
+        )
+
+    if mouth.y + mouth.height / 2 <= nose.y + nose.height / 2:
+        raise LLMException(
+            message="캐릭터 입이 코보다 아래에 있지 않습니다.",
+            data={
+                "reason": "invalid_face_layout",
+                "issue": "mouth_not_below_nose",
+                "nose_bbox": nose.model_dump(),
+                "mouth_bbox": mouth.model_dump(),
+            },
+        )
+
+
+def _bbox_overlap_area(
+    first: FacePartBoundingBox,
+    second: FacePartBoundingBox,
+) -> int:
+    left = max(first.x, second.x)
+    top = max(first.y, second.y)
+    right = min(first.x + first.width, second.x + second.width)
+    bottom = min(first.y + first.height, second.y + second.height)
+    if right <= left or bottom <= top:
+        return 0
+
+    return (right - left) * (bottom - top)
+
+
+def _minimum_nose_mouth_gap(
+    nose: FacePartBoundingBox,
+    image_height: int,
+) -> int:
+    return max(16, int(image_height * 0.025), int(nose.height * 0.8))
+
+
+def _move_face_part(
+    part: FacePartPosition,
+    x: int,
+    y: int,
+    image_width: int,
+    image_height: int,
+) -> None:
+    part.bbox.x = x
+    part.bbox.y = y
+    part.x = x + part.bbox.width // 2
+    part.y = y + part.bbox.height // 2
+    part.x_percent = part.x / image_width
+    part.y_percent = part.y / image_height
+
+
+def _clamp(value: int, minimum: int, maximum: int) -> int:
+    return max(minimum, min(value, maximum))
+
+
+def _cleanup_generated_image_artifacts(image: GeneratedCharacterImage) -> None:
+    # 품질 디버깅이 필요한 경우 생성 원본, 배경 제거 결과, 파츠, 마스크, 메타데이터를 남깁니다.
+    if settings.vision_generator_keep_intermediate_files:
+        return
+
+    # 정상 응답에는 base64와 좌표만 담기므로, 응답 생성 이후 로컬 중간 산출물은 삭제해도 됩니다.
+    paths = [
+        image.file_path,
+        image.face_metadata_path,
+        image.animation_manifest_path,
+    ]
+    if image.inpainted_image is not None:
+        paths.append(image.inpainted_image.file_path)
+    if image.face_parts:
+        paths.extend(part.file_path for part in image.face_parts.values())
+
+    for path_value in paths:
+        if not path_value:
+            continue
+        try:
+            Path(path_value).unlink(missing_ok=True)
+        except OSError:
+            logger.warning(
+                "Failed to delete generated intermediate file. path=%s",
+                path_value,
+                exc_info=True,
+            )
+
+    if image.face_metadata_path:
+        face_parts_dir = Path(image.face_metadata_path).parent
+        try:
+            shutil.rmtree(face_parts_dir, ignore_errors=True)
+        except OSError:
+            logger.warning(
+                "Failed to delete generated face parts directory. path=%s",
+                face_parts_dir,
+                exc_info=True,
+            )
 
 
 async def _read_required_upload_image(file: UploadFile | None) -> UploadedImage:
@@ -516,7 +795,7 @@ def _post_to_gpt_image_edit(image: UploadedImage, prompt: str) -> dict:
 
             if not body_text.strip():
                 raise LLMException(
-                    message="gpt-image-1-mini edit API 응답이 비어 있습니다.",
+                    message="gpt-image-1.5 edit API 응답이 비어 있습니다.",
                     data={
                         "status_code": response.status,
                         "content_type": response.headers.get("content-type"),
@@ -532,7 +811,7 @@ def _post_to_gpt_image_edit(image: UploadedImage, prompt: str) -> dict:
 
                 raw_response_path = _save_raw_response(body_text)
                 raise LLMException(
-                    message="gpt-image-1-mini edit API 응답을 JSON으로 해석할 수 없습니다.",
+                    message="gpt-image-1.5 edit API 응답을 JSON으로 해석할 수 없습니다.",
                     data={
                         "status_code": response.status,
                         "content_type": response.headers.get("content-type"),
@@ -545,13 +824,13 @@ def _post_to_gpt_image_edit(image: UploadedImage, prompt: str) -> dict:
         error_body = error.read().decode("utf-8", errors="replace")
         logger.error("GPT image edit HTTP error: %s", error_body)
         raise LLMException(
-            message="gpt-image-1-mini edit API 호출에 실패했습니다.",
+            message="gpt-image-1.5 edit API 호출에 실패했습니다.",
             data={"status_code": error.code, "body": error_body},
         ) from error
     except URLError as error:
         logger.error("GPT image edit network error: %s", error)
         raise LLMException(
-            message="gpt-image-1-mini edit API에 연결할 수 없습니다.",
+            message="gpt-image-1.5 edit API에 연결할 수 없습니다.",
             data={"reason": str(error.reason)},
         ) from error
 
@@ -639,17 +918,50 @@ def _extract_generated_image(response_json: dict) -> GeneratedCharacterImage:
 def _extract_gpt_generated_image(response_json: dict) -> GeneratedCharacterImage:
     for item in response_json.get("data", []):
         image_data = item.get("b64_json")
-        if not image_data:
-            continue
+        if image_data:
+            return GeneratedCharacterImage(
+                mime_type=_detect_base64_image_mime_type(image_data),
+                base64_data=image_data,
+            )
 
-        return GeneratedCharacterImage(
-            mime_type=_detect_base64_image_mime_type(image_data),
-            base64_data=image_data,
-        )
+        image_url = item.get("url")
+        if image_url:
+            return _download_generated_image_url(image_url)
 
     raise LLMException(
         message="gpt-image-1 API 응답에서 생성된 이미지를 찾을 수 없습니다.",
         data={"response": response_json},
+    )
+
+
+def _download_generated_image_url(image_url: str) -> GeneratedCharacterImage:
+    request = Request(
+        image_url,
+        headers={"Accept": "image/png,image/jpeg,image/webp,*/*"},
+        method="GET",
+    )
+
+    try:
+        with urlopen(request, timeout=90) as response:
+            image_bytes = response.read()
+            mime_type = response.headers.get("content-type", "").split(";")[0].strip()
+    except (HTTPError, URLError) as error:
+        raise LLMException(
+            message="Generated image URL could not be downloaded.",
+            data={"url": image_url, "reason": str(error)},
+        ) from error
+
+    detected_mime_type = _detect_image_mime_type(image_bytes)
+    mime_type = detected_mime_type or mime_type
+    if mime_type not in {"image/png", "image/jpeg", "image/jpg", "image/webp"}:
+        raise LLMException(
+            message="Generated image URL did not return a supported image.",
+            data={"url": image_url, "content_type": mime_type},
+        )
+
+    return GeneratedCharacterImage(
+        mime_type=mime_type,
+        base64_data=base64.b64encode(image_bytes).decode("utf-8"),
     )
 
 

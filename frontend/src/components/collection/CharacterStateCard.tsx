@@ -12,13 +12,13 @@ function CharacterStateCard({
   return (
     <View className="rounded-3xl bg-white px-5 py-6 shadow-sm">
       <Text
-        className={`text-center font-extrabold text-base ${
+        className={`text-center font-cafe text-base ${
           tone === 'error' ? 'text-error' : 'text-black'
         }`}
       >
         {title}
       </Text>
-      <Text className="mt-2 text-center font-bold text-sm text-black/45">
+      <Text className="mt-2 text-center font-cafeAir text-sm text-black/55">
         {description}
       </Text>
     </View>

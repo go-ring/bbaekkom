@@ -1,4 +1,7 @@
 import asyncio
+import logging
+import time
+import uuid
 
 from fastapi import UploadFile
 
@@ -19,12 +22,25 @@ ALLOWED_IMAGE_CONTENT_TYPES = {
 }
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
+logger = logging.getLogger(__name__)
+
 
 async def generate_character(
     request: CharacterGenerateRequest,
     image: UploadFile | None,
 ) -> CharacterGenerateResponse:
+    request_id = uuid.uuid4().hex[:12]
+    started_at = time.perf_counter()
     image_bytes, mime_type, file_name = await _read_required_image(image)
+    logger.info(
+        "Character generation request accepted - requestId=%s fileName=%s mimeType=%s imageBytes=%s objectName=%s personalities=%s",
+        request_id,
+        file_name,
+        mime_type,
+        len(image_bytes),
+        request.object_name,
+        len(request.available_personalities),
+    )
 
     persona_task = asyncio.create_task(
         generate_character_persona_from_bytes(
@@ -41,16 +57,42 @@ async def generate_character(
             file_name=file_name,
         )
     )
+    logger.info(
+        "Character generation subtasks started - requestId=%s",
+        request_id,
+    )
 
     try:
         character, generated_data = await asyncio.gather(persona_task, image_task)
-    except Exception:
+    except Exception as exc:
+        elapsed_ms = int((time.perf_counter() - started_at) * 1000)
+        logger.exception(
+            "Character generation failed - requestId=%s elapsedMs=%s personaDone=%s imageDone=%s error=%s",
+            request_id,
+            elapsed_ms,
+            persona_task.done(),
+            image_task.done(),
+            str(exc),
+        )
         for task in (persona_task, image_task):
             if not task.done():
                 task.cancel()
 
         await asyncio.gather(persona_task, image_task, return_exceptions=True)
         raise
+
+    elapsed_ms = int((time.perf_counter() - started_at) * 1000)
+    logger.info(
+        "Character generation subtasks completed - requestId=%s elapsedMs=%s objectName=%s personalityId=%s voiceType=%s imageSize=%sx%s faceParts=%s",
+        request_id,
+        elapsed_ms,
+        character.object_name,
+        character.personality.personality_id,
+        character.voice_type,
+        generated_data.image.width,
+        generated_data.image.height,
+        ["leftEye", "rightEye", "nose", "mouth"],
+    )
 
     return CharacterGenerateResponse(
         status=200,

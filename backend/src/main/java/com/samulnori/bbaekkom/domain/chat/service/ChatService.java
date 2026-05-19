@@ -4,9 +4,18 @@ import com.samulnori.bbaekkom.common.exception.BbaekkomException;
 import com.samulnori.bbaekkom.common.exception.ErrorCode;
 import com.samulnori.bbaekkom.common.util.OwnershipValidator;
 import com.samulnori.bbaekkom.common.util.SqidsUtils;
+import com.samulnori.bbaekkom.domain.character.entity.HiddenPrompt;
 import com.samulnori.bbaekkom.domain.character.entity.Character;
+import com.samulnori.bbaekkom.domain.character.repository.HiddenPromptRepository;
+import com.samulnori.bbaekkom.domain.character.dto.response.CharacterRenderResourceResponse;
 import com.samulnori.bbaekkom.domain.character.service.CharacterRenderResourceService;
+import com.samulnori.bbaekkom.domain.chat.client.ChatAiClient;
+import com.samulnori.bbaekkom.domain.chat.client.dto.request.ChatAiBedtimeContextRequest;
+import com.samulnori.bbaekkom.domain.chat.client.dto.request.ChatAiFinalizeRequest;
 import com.samulnori.bbaekkom.domain.chat.client.dto.request.ChatAiMessageRequest;
+import com.samulnori.bbaekkom.domain.chat.client.dto.request.ChatAiSessionInitRequest;
+import com.samulnori.bbaekkom.domain.chat.client.dto.request.ChatAiSmartThingsContextRequest;
+import com.samulnori.bbaekkom.domain.chat.client.dto.response.ChatAiFinalizeResponse;
 import com.samulnori.bbaekkom.domain.chat.dto.request.ChatCreateRequest;
 import com.samulnori.bbaekkom.domain.chat.dto.response.ChatCreateResponse;
 import com.samulnori.bbaekkom.domain.chat.dto.response.ChatEndResponse;
@@ -14,22 +23,35 @@ import com.samulnori.bbaekkom.domain.chat.dto.response.ChatMessageListResponse;
 import com.samulnori.bbaekkom.domain.chat.dto.response.ChatMessageResponse;
 import com.samulnori.bbaekkom.domain.chat.dto.response.ChatRecentTimerResponse;
 import com.samulnori.bbaekkom.domain.chat.dto.response.ChatReportDetailResponse;
+import com.samulnori.bbaekkom.domain.chat.dto.response.ChatSmartThingsReadinessResponse;
 import com.samulnori.bbaekkom.domain.chat.entity.ChatMessage;
 import com.samulnori.bbaekkom.domain.chat.entity.ChatSession;
-import com.samulnori.bbaekkom.domain.chat.event.ChatSessionEndedEvent;
 import com.samulnori.bbaekkom.domain.chat.repository.ChatMessageRepository;
 import com.samulnori.bbaekkom.domain.chat.repository.ChatSessionRepository;
+import com.samulnori.bbaekkom.domain.profile.entity.Profile;
+import com.samulnori.bbaekkom.domain.report.entity.Report;
+import com.samulnori.bbaekkom.domain.report.entity.ReportDevelopmentLevel;
+import com.samulnori.bbaekkom.domain.report.repository.ReportDevelopmentLevelRepository;
+import com.samulnori.bbaekkom.domain.smartthings.service.SmartThingsSettingService;
+import com.samulnori.bbaekkom.domain.smartthings.service.SmartThingsService;
 import java.io.IOException;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
@@ -43,6 +65,8 @@ public class ChatService {
 
     private static final int DEFAULT_REQUESTED_TIMER_MINUTES = 15;
     private static final int CHAT_MESSAGE_PAGE_EXTRA_SIZE = 1;
+    private static final int NOON_MINUTE_OF_DAY = 12 * 60;
+    private static final DateTimeFormatter SLEEP_TIME_FORMATTER = DateTimeFormatter.ofPattern("H:mm");
 
     private static final String DEFAULT_AUDIO_FILE_NAME = "audio.wav";
     private static final Set<String> SUPPORTED_AUDIO_CONTENT_TYPES = Set.of(
@@ -60,17 +84,21 @@ public class ChatService {
             "audio/x-m4a",
             "audio/3gpp",
             "audio/3gpp2",
-            "audio/amr"
-    );
+            "audio/amr");
 
     private final ChatSessionRepository chatSessionRepository;
     private final ChatMessageRepository chatMessageRepository;
     private final ChatSseService chatSseService;
-    private final ChatAiMessageDispatcher chatAiMessageDispatcher;
+    private final ChatAiMessageProcessor chatAiMessageProcessor;
+    private final ChatAiClient chatAiClient;
+    private final SmartThingsService smartThingsService;
+    private final SmartThingsSettingService smartThingsSettingService;
+    private final HiddenPromptRepository hiddenPromptRepository;
+    private final ReportDevelopmentLevelRepository reportDevelopmentLevelRepository;
     private final SqidsUtils sqidsUtils;
     private final OwnershipValidator ownershipValidator;
-    private final ApplicationEventPublisher eventPublisher;
     private final CharacterRenderResourceService characterRenderResourceService;
+    private final TransactionTemplate transactionTemplate;
 
     /**
      * 대화 세션을 생성합니다.
@@ -82,21 +110,131 @@ public class ChatService {
      * @throws BbaekkomException 캐릭터가 존재하지 않을 경우 (CHARACTER_NOT_FOUND)
      * @throws BbaekkomException 요청한 유저의 캐릭터가 아닐 경우 (FORBIDDEN)
      */
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ChatCreateResponse createChatSession(Long userId, Long profileId, ChatCreateRequest request) {
+        CreatedChatSession createdSession = executeWriteTransaction(
+                () -> createChatSessionAfterClosingActiveSessions(userId, profileId, request));
+
+        createdSession.closedSessions().forEach(closedSession -> {
+            chatSseService.completeSession(closedSession.chatSessionId());
+            updateConversationSummaryIfPossible(closedSession);
+        });
+        chatAiClient.initializeSession(createdSession.sessionInitRequest());
+
+        return ChatCreateResponse.builder()
+                .chatSessionId(sqidsUtils.encode(createdSession.chatSessionId()))
+                .character(createdSession.characterResource())
+                .smartThings(createSmartThingsReadiness(userId))
+                .build();
+    }
+
+    private CreatedChatSession createChatSessionAfterClosingActiveSessions(
+            Long userId,
+            Long profileId,
+            ChatCreateRequest request) {
+
         Character character = ownershipValidator.validateCharacterOwnerInProfile(
                 profileId,
                 request.getCharacterId(),
                 userId);
 
+        List<ClosedChatSession> closedSessions = closeActiveSessionsByProfile(profileId);
         ChatSession chatSession = ChatSession.create(character, request.getRequestedTimerMinutes());
         ChatSession savedSession = chatSessionRepository.save(chatSession);
+        CharacterRenderResourceResponse characterResource = characterRenderResourceService
+                .getRenderResource(savedSession.getCharacter());
 
-        String encodedId = sqidsUtils.encode(savedSession.getId());
+        return new CreatedChatSession(
+                savedSession.getId(),
+                characterResource,
+                createSessionInitRequest(savedSession),
+                closedSessions);
+    }
 
-        return ChatCreateResponse.builder()
-                .chatSessionId(encodedId)
-                .character(characterRenderResourceService.getRenderResource(savedSession.getCharacter()))
+    private List<ClosedChatSession> closeActiveSessionsByProfile(Long profileId) {
+        return chatSessionRepository.findActiveSessionsByProfileId(profileId)
+                .stream()
+                .map(chatSession -> {
+                    chatSession.end();
+                    chatSession.getCharacter().updateLastChatInfo(
+                            chatSession.getEndedAt(),
+                            chatSession.getRequestedTimerMinutes());
+                    log.info(
+                            "Existing chat session closed before creating new session - chatSessionId: {}, characterId: {}, endedAt: {}, requestedTimerMinutes: {}",
+                            chatSession.getId(),
+                            chatSession.getCharacter().getId(),
+                            chatSession.getEndedAt(),
+                            chatSession.getRequestedTimerMinutes());
+                    return ClosedChatSession.from(chatSession);
+                })
+                .toList();
+    }
+
+    private ChatAiSessionInitRequest createSessionInitRequest(ChatSession chatSession) {
+        Character character = chatSession.getCharacter();
+        Profile profile = character.getProfile();
+        List<HiddenPrompt> hiddenPrompts = hiddenPromptRepository.findAllByCharacterId(character.getId());
+        ReportDevelopmentLevel developmentLevel = reportDevelopmentLevelRepository
+                .findLatestByProfileId(profile.getId(), PageRequest.of(0, 1))
+                .stream()
+                .findFirst()
+                .orElse(null);
+
+        return ChatAiSessionInitRequest.builder()
+                .session(ChatAiSessionInitRequest.Session.builder()
+                        .chatSessionId(chatSession.getId())
+                        .requestedTimerMinutes(chatSession.getRequestedTimerMinutes())
+                        .actualDurationSeconds(chatSession.getActualDurationSeconds())
+                        .startedAt(chatSession.getStartedAt())
+                        .endedAt(chatSession.getEndedAt())
+                        .isActive(chatSession.getIsActive())
+                        .build())
+                .profile(ChatAiSessionInitRequest.Profile.builder()
+                        .profileId(profile.getId())
+                        .name(profile.getName())
+                        .birthDate(profile.getBirthDate())
+                        .gender(profile.getGender())
+                        .developmentLevel(createDevelopmentLevel(developmentLevel))
+                        .build())
+                .character(ChatAiSessionInitRequest.Character.builder()
+                        .characterId(character.getId())
+                        .characterName(character.getCharacterName())
+                        .objectName(character.getObjectName())
+                        .personality(ChatAiSessionInitRequest.Personality.builder()
+                                .personalityId(character.getPersonality().getId())
+                                .personalityName(character.getPersonality().getPersonalityName())
+                                .build())
+                        .speakingStyle(character.getSpeakingStyle())
+                        .voiceType(character.getVoiceType())
+                        .lastChatAt(character.getLastChatAt())
+                        .lastTimerMinutes(character.getLastTimerMinutes())
+                        .build())
+                .hiddenPrompts(hiddenPrompts.stream()
+                        .map(hiddenPrompt -> ChatAiSessionInitRequest.HiddenPrompt.builder()
+                                .hiddenPromptId(hiddenPrompt.getId())
+                                .prompt(hiddenPrompt.getPrompt())
+                                .build())
+                        .toList())
+                .build();
+    }
+
+    private ChatAiSessionInitRequest.DevelopmentLevel createDevelopmentLevel(
+            ReportDevelopmentLevel developmentLevel) {
+        if (developmentLevel == null) {
+            return null;
+        }
+
+        Report report = developmentLevel.getReport();
+        return ChatAiSessionInitRequest.DevelopmentLevel.builder()
+                .reportId(report.getId())
+                .developmentLevelId(developmentLevel.getId())
+                .developmentLevelSnapshot(report.getDevelopmentLevelSnapshot())
+                .sentenceCompletenessPct(developmentLevel.getSentenceCompletenessPct())
+                .contextUnderstandingScore(developmentLevel.getContextUnderstandingScore())
+                .mluScore(developmentLevel.getMluScore())
+                .developmentSummary(report.getDevelopmentSummary())
+                .periodStartDate(report.getPeriodStartDate())
+                .periodEndDate(report.getPeriodEndDate())
                 .build();
     }
 
@@ -159,35 +297,81 @@ public class ChatService {
         return ChatReportDetailResponse.from(profileId, encodedSessionId, chatSession);
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void dispatchVoiceMessageToAi(
             Long userId,
             Long profileId,
             String encodedSessionId,
             MultipartFile audio,
-            Boolean isInterrupted) {
+            Boolean isInterrupted,
+            String sleepTime,
+            Boolean smartThingsAvailable) {
+
+        ChatSessionCheckResult sessionCheckResult = executeWriteTransaction(
+                () -> checkActiveSessionAndCloseIfTimerExpired(userId, profileId, encodedSessionId));
+        if (sessionCheckResult.isClosedByTimer()) {
+            chatSseService.completeSession(sessionCheckResult.chatSessionId());
+            updateConversationSummaryIfPossible(sessionCheckResult.closedSession());
+            log.info(
+                    "Chat session closed by timer - chatSessionId: {}, encodedSessionId: {}, requestedTimerMinutes: {}",
+                    sessionCheckResult.chatSessionId(),
+                    encodedSessionId,
+                    sessionCheckResult.requestedTimerMinutes());
+            return;
+        }
 
         validateAudioFile(audio);
-
         if (isInterrupted == null) {
             throw new BbaekkomException(ErrorCode.INVALID_INPUT_VALUE);
         }
 
-        ChatSession chatSession = findOwnedActiveSession(userId, profileId, encodedSessionId);
-        ChatAiMessageRequest aiMessageRequest = createAiMessageRequest(audio);
+        ChatAiMessageRequest aiMessageRequest = createAiMessageRequest(userId, audio, sleepTime, smartThingsAvailable);
 
-        // TODO. STT/AI 응답 메시지 저장 로직 추가 시 저장 범위에 맞는 @Transactional 경계를 명시한다.
-        chatAiMessageDispatcher.dispatch(chatSession.getId(), aiMessageRequest, isInterrupted);
+        chatAiMessageProcessor.process(sessionCheckResult.chatSessionId(), aiMessageRequest, isInterrupted)
+                .subscribe();
 
         log.info(
                 "Chat voice message accepted - chatSessionId: {}, contentType: {}, size: {}, isInterrupted: {}",
-                chatSession.getId(),
+                sessionCheckResult.chatSessionId(),
                 audio.getContentType(),
                 audio.getSize(),
                 isInterrupted);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ChatEndResponse endChatSession(Long userId, Long profileId, String encodedSessionId) {
+        ClosedChatSession closedSession = executeWriteTransaction(
+                () -> closeActiveSession(userId, profileId, encodedSessionId));
+
+        chatSseService.completeSession(closedSession.chatSessionId());
+        updateConversationSummaryIfPossible(closedSession);
+
+        return ChatEndResponse.builder()
+                .chatSessionId(encodedSessionId)
+                .actualDurationSeconds(closedSession.actualDurationSeconds())
+                .endedAt(closedSession.endedAt())
+                .build();
+    }
+
+    private ChatSessionCheckResult checkActiveSessionAndCloseIfTimerExpired(
+            Long userId,
+            Long profileId,
+            String encodedSessionId) {
+
+        ChatSession chatSession = findOwnedActiveSession(userId, profileId, encodedSessionId);
+        LocalDateTime now = LocalDateTime.now();
+        if (!chatSession.isTimerExpired(now)) {
+            return ChatSessionCheckResult.active(chatSession);
+        }
+
+        chatSession.closeAtTimerExpiration();
+        chatSession.getCharacter().updateLastChatInfo(
+                chatSession.getEndedAt(),
+                chatSession.getRequestedTimerMinutes());
+        return ChatSessionCheckResult.closedByTimer(chatSession);
+    }
+
+    private ClosedChatSession closeActiveSession(Long userId, Long profileId, String encodedSessionId) {
         ChatSession chatSession = findOwnedChatSession(userId, profileId, encodedSessionId);
 
         if (!chatSession.getIsActive()) {
@@ -195,14 +379,43 @@ public class ChatService {
         }
 
         chatSession.end();
-        chatSseService.completeSession(chatSession.getId());
-        eventPublisher.publishEvent(new ChatSessionEndedEvent(chatSession.getId()));
+        chatSession.getCharacter().updateLastChatInfo(
+                chatSession.getEndedAt(),
+                chatSession.getRequestedTimerMinutes());
+        return ClosedChatSession.from(chatSession);
+    }
 
-        return ChatEndResponse.builder()
-                .chatSessionId(encodedSessionId)
-                .actualDurationSeconds(chatSession.getActualDurationSeconds())
-                .endedAt(chatSession.getEndedAt())
-                .build();
+    private void updateConversationSummaryIfPossible(ClosedChatSession closedSession) {
+        try {
+            ChatAiFinalizeResponse finalizeResponse = chatAiClient.finalizeSession(
+                    closedSession.chatSessionId(),
+                    closedSession.finalizeRequest());
+            String conversationSummary = resolveConversationSummary(closedSession.chatSessionId(), finalizeResponse);
+            executeWriteTransaction(() -> {
+                ChatSession chatSession = findChatSession(closedSession.chatSessionId());
+                chatSession.updateConversationSummary(conversationSummary);
+                return null;
+            });
+        } catch (BbaekkomException e) {
+            log.warn(
+                    "Chat session summary update failed - chatSessionId: {}, errorCode: {}, message: {}",
+                    closedSession.chatSessionId(),
+                    e.getErrorCode().name(),
+                    e.getMessage());
+        } catch (RuntimeException e) {
+            log.warn("Chat session summary update failed - chatSessionId: {}", closedSession.chatSessionId(), e);
+        }
+    }
+
+    private String resolveConversationSummary(Long chatSessionId, ChatAiFinalizeResponse response) {
+        if (response == null || response.getConversationSummary() == null
+                || response.getConversationSummary().isBlank()) {
+            throw new BbaekkomException(ErrorCode.AI_SERVER_RESPONSE_ERROR);
+        }
+        if (!chatSessionId.equals(response.getChatSessionId())) {
+            throw new BbaekkomException(ErrorCode.AI_SERVER_RESPONSE_ERROR);
+        }
+        return response.getConversationSummary();
     }
 
     private ChatSession findOwnedActiveSession(Long userId, Long profileId, String encodedSessionId) {
@@ -213,25 +426,122 @@ public class ChatService {
         return chatSession;
     }
 
+    private ChatSession findChatSession(Long chatSessionId) {
+        return chatSessionRepository.findById(chatSessionId)
+                .orElseThrow(() -> new BbaekkomException(ErrorCode.CHAT_SESSION_NOT_FOUND));
+    }
+
     private ChatSession findOwnedChatSession(Long userId, Long profileId, String encodedSessionId) {
         Long chatSessionId = sqidsUtils.decode(encodedSessionId);
+
         if (chatSessionId == null) {
             throw new BbaekkomException(ErrorCode.CHAT_SESSION_NOT_FOUND);
         }
 
-        return ownershipValidator.validateChatSessionOwnerInProfile(profileId, chatSessionId, userId);
+        try {
+            return ownershipValidator.validateChatSessionOwnerInProfile(profileId, chatSessionId, userId);
+        } catch (BbaekkomException e) {
+            throw e;
+        }
     }
 
-    private ChatAiMessageRequest createAiMessageRequest(MultipartFile audio) {
+    private ChatAiMessageRequest createAiMessageRequest(Long userId, MultipartFile audio,
+            String sleepTime,
+            Boolean smartThingsAvailable) {
         try {
             return ChatAiMessageRequest.builder()
                     .fileContent(audio.getBytes())
                     .fileName(resolveFileName(audio.getOriginalFilename()))
                     .contentType(normalizeContentType(audio.getContentType()))
+                    .smartThings(createSmartThingsContext(userId, smartThingsAvailable))
+                    .bedtime(createBedtimeContext(sleepTime))
                     .build();
         } catch (IOException e) {
             throw new BbaekkomException(ErrorCode.CHAT_AUDIO_FILE_READ_FAILED);
         }
+    }
+
+    private ChatAiBedtimeContextRequest createBedtimeContext(String sleepTime) {
+        if (sleepTime == null || sleepTime.isBlank()) {
+            return ChatAiBedtimeContextRequest.builder()
+                    .configured(false)
+                    .afterBedtime(false)
+                    .build();
+        }
+
+        LocalTime bedtime = parseSleepTime(sleepTime);
+        LocalTime now = LocalTime.now();
+        int nowMinute = now.getHour() * 60 + now.getMinute();
+        int bedtimeMinute = bedtime.getHour() * 60 + bedtime.getMinute();
+        boolean afterBedtime = nowMinute >= bedtimeMinute;
+
+        if (!afterBedtime && nowMinute < NOON_MINUTE_OF_DAY && bedtimeMinute >= NOON_MINUTE_OF_DAY) {
+            afterBedtime = true;
+        }
+
+        Integer minutesUntilBedtime = null;
+        if (!afterBedtime) {
+            minutesUntilBedtime = Math.toIntExact(now.until(bedtime, ChronoUnit.MINUTES));
+        }
+
+        return ChatAiBedtimeContextRequest.builder()
+                .configured(true)
+                .time(bedtime.format(DateTimeFormatter.ofPattern("HH:mm")))
+                .afterBedtime(afterBedtime)
+                .minutesUntilBedtime(minutesUntilBedtime)
+                .build();
+    }
+
+    private LocalTime parseSleepTime(String sleepTime) {
+        try {
+            return LocalTime.parse(sleepTime.trim(), SLEEP_TIME_FORMATTER);
+        } catch (DateTimeParseException e) {
+            throw new BbaekkomException(ErrorCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private ChatAiSmartThingsContextRequest createSmartThingsContext(Long userId, Boolean smartThingsAvailable) {
+        boolean devLightOption = smartThingsSettingService.isDevLightOptionEnabled();
+        boolean connected = smartThingsService.isConnected(userId);
+        boolean hasDefaultLight = smartThingsService.hasDefaultLight(userId);
+
+        boolean commandAvailable = (connected && hasDefaultLight);
+        if (smartThingsAvailable != null && !devLightOption) {
+            commandAvailable = smartThingsAvailable;
+        } else if (devLightOption && (connected && hasDefaultLight)) {
+            commandAvailable = true;
+        }
+
+        List<ChatAiSmartThingsContextRequest.Device> devices = List.of();
+        if (connected && hasDefaultLight) {
+            devices = smartThingsService.getDevices(userId).stream()
+                    .filter(d -> Boolean.TRUE.equals(d.getIsDefault()))
+                    .map(d -> ChatAiSmartThingsContextRequest.Device.builder()
+                            .deviceId(d.getId())
+                            .label(d.getLabel())
+                            .roomName(d.getRoomName())
+                            .deviceType(d.getDeviceType())
+                            .isDefault(d.getIsDefault())
+                            .build())
+                    .toList();
+        }
+
+        return ChatAiSmartThingsContextRequest.builder()
+                .available(commandAvailable)
+                .devLightOption(devLightOption)
+                .devices(devices)
+                .build();
+    }
+
+    private ChatSmartThingsReadinessResponse createSmartThingsReadiness(Long userId) {
+        boolean connected = smartThingsService.isConnected(userId);
+        boolean defaultLightConfigured = smartThingsService.hasDefaultLight(userId);
+
+        return ChatSmartThingsReadinessResponse.builder()
+                .connected(connected)
+                .defaultLightConfigured(defaultLightConfigured)
+                .commandAvailable(connected && defaultLightConfigured)
+                .build();
     }
 
     private void validateAudioFile(MultipartFile audio) {
@@ -257,5 +567,67 @@ public class ChatService {
             return DEFAULT_AUDIO_FILE_NAME;
         }
         return fileName;
+    }
+
+    private <T> T executeWriteTransaction(java.util.function.Supplier<T> supplier) {
+        TransactionTemplate writeTransaction = new TransactionTemplate(transactionTemplate.getTransactionManager());
+        writeTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRED);
+        writeTransaction.setReadOnly(false);
+        return writeTransaction.execute(status -> supplier.get());
+    }
+
+    private record ChatSessionCheckResult(
+            Long chatSessionId,
+            Integer requestedTimerMinutes,
+            ClosedChatSession closedSession) {
+
+        private static ChatSessionCheckResult active(ChatSession chatSession) {
+            return new ChatSessionCheckResult(
+                    chatSession.getId(),
+                    chatSession.getRequestedTimerMinutes(),
+                    null);
+        }
+
+        private static ChatSessionCheckResult closedByTimer(ChatSession chatSession) {
+            return new ChatSessionCheckResult(
+                    chatSession.getId(),
+                    chatSession.getRequestedTimerMinutes(),
+                    ClosedChatSession.from(chatSession));
+        }
+
+        private boolean isClosedByTimer() {
+            return closedSession != null;
+        }
+    }
+
+    private record CreatedChatSession(
+            Long chatSessionId,
+            CharacterRenderResourceResponse characterResource,
+            ChatAiSessionInitRequest sessionInitRequest,
+            List<ClosedChatSession> closedSessions) {
+    }
+
+    private record ClosedChatSession(
+            Long chatSessionId,
+            Integer actualDurationSeconds,
+            LocalDateTime endedAt,
+            ChatAiFinalizeRequest finalizeRequest) {
+
+        private static ClosedChatSession from(ChatSession chatSession) {
+            return new ClosedChatSession(
+                    chatSession.getId(),
+                    chatSession.getActualDurationSeconds(),
+                    chatSession.getEndedAt(),
+                    ChatAiFinalizeRequest.builder()
+                            .session(ChatAiFinalizeRequest.Session.builder()
+                                    .chatSessionId(chatSession.getId())
+                                    .requestedTimerMinutes(chatSession.getRequestedTimerMinutes())
+                                    .actualDurationSeconds(chatSession.getActualDurationSeconds())
+                                    .startedAt(chatSession.getStartedAt())
+                                    .endedAt(chatSession.getEndedAt())
+                                    .isActive(chatSession.getIsActive())
+                                    .build())
+                            .build());
+        }
     }
 }

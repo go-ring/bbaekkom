@@ -5,10 +5,12 @@ import com.samulnori.bbaekkom.common.dto.PageResponse;
 import com.samulnori.bbaekkom.domain.character.dto.request.CharacterCreateConfirmRequest;
 import com.samulnori.bbaekkom.domain.character.dto.request.CharacterNameUpdateRequest;
 import com.samulnori.bbaekkom.domain.character.dto.response.CharacterCreateConfirmResponse;
+import com.samulnori.bbaekkom.domain.character.dto.response.CharacterCreationLimitResponse;
 import com.samulnori.bbaekkom.domain.character.dto.response.CharacterDetailResponse;
 import com.samulnori.bbaekkom.domain.character.dto.response.CharacterNameUpdateResponse;
 import com.samulnori.bbaekkom.domain.character.dto.response.CharacterSummaryResponse;
-import com.samulnori.bbaekkom.domain.character.service.CharacterCreateConfirmService;
+import com.samulnori.bbaekkom.domain.character.service.CharacterCreationLimitService;
+import com.samulnori.bbaekkom.domain.character.service.CharacterCreateService;
 import com.samulnori.bbaekkom.domain.character.service.CharacterService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -28,7 +30,8 @@ import org.springframework.web.bind.annotation.*;
 public class CharacterController {
 
     private final CharacterService characterService;
-    private final CharacterCreateConfirmService characterCreateConfirmService;
+    private final CharacterCreateService characterCreateService;
+    private final CharacterCreationLimitService characterCreationLimitService;
 
     @PostMapping("")
     public ResponseEntity<ApiResponse<CharacterCreateConfirmResponse>> confirmCharacterCreation(
@@ -36,7 +39,7 @@ public class CharacterController {
             @PathVariable("profile_id") @Min(1) Long profileId,
             @RequestBody @Valid CharacterCreateConfirmRequest request) {
 
-        CharacterCreateConfirmResponse response = characterCreateConfirmService.confirmCharacterCreation(
+        CharacterCreateConfirmResponse response = characterCreateService.confirmCharacterCreation(
                 currentUserId,
                 profileId,
                 request);
@@ -46,6 +49,23 @@ public class CharacterController {
                 .body(ApiResponse.success(
                         HttpStatus.CREATED.value(),
                         "캐릭터 생성 확정 성공",
+                        response));
+    }
+
+    @GetMapping("/creation-limit")
+    public ResponseEntity<ApiResponse<CharacterCreationLimitResponse>> getCharacterCreationLimit(
+            @AuthenticationPrincipal Long currentUserId,
+            @PathVariable("profile_id") @Min(1) Long profileId) {
+
+        CharacterCreationLimitResponse response = characterCreationLimitService.getCreationLimit(
+                currentUserId,
+                profileId);
+
+        return ResponseEntity
+                .status(HttpStatus.OK)
+                .body(ApiResponse.success(
+                        HttpStatus.OK.value(),
+                        "캐릭터 생성 가능 횟수 조회 성공",
                         response));
     }
 

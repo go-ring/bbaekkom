@@ -11,6 +11,12 @@ numpy==1.26.4
 transformers==4.57.6
 simple-lama-inpainting==0.1.2
 ultralytics==8.4.0
+timm==1.0.22
+scipy==1.15.3
+scikit-image==0.24.0
+kornia==0.8.2
+einops==0.8.1
+accelerate==1.12.0
 
 deepeval==3.9.9
 pymysql==1.1.3

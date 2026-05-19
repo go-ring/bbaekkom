@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @Slf4j
@@ -29,7 +29,6 @@ public class ChatSseService {
 
     private final Map<Long, SseEmitter> emitters = new ConcurrentHashMap<>();
 
-    @Transactional(readOnly = true)
     public SseEmitter subscribe(Long userId, Long profileId, String encodedSessionId) {
         Long chatSessionId = sqidsUtils.decode(encodedSessionId);
         if (chatSessionId == null) {
@@ -58,7 +57,13 @@ public class ChatSseService {
             emitters.remove(chatSessionId, emitter);
         });
         emitter.onError((e) -> {
-            log.error("SSE connection error - chatSessionId: {}", chatSessionId, e);
+            if (isDisconnectedClient(e)) {
+                log.debug("SSE client already disconnected - chatSessionId: {}, message: {}",
+                        chatSessionId,
+                        e.getMessage());
+            } else {
+                log.warn("SSE connection error - chatSessionId: {}", chatSessionId, e);
+            }
             emitters.remove(chatSessionId, emitter);
         });
 
@@ -87,8 +92,14 @@ public class ChatSseService {
                     .name(eventType.getValue())
                     .data(data));
         } catch (IOException e) {
-            log.error("SSE send failed - chatSessionId: {}", chatSessionId, e);
             emitters.remove(chatSessionId, emitter);
+            if (isDisconnectedClient(e)) {
+                log.debug("SSE send skipped because client disconnected - chatSessionId: {}, eventType: {}",
+                        chatSessionId,
+                        eventType);
+                return;
+            }
+            log.warn("SSE send failed - chatSessionId: {}", chatSessionId, e);
             throw new BbaekkomException(ErrorCode.SSE_SEND_ERROR);
         }
     }
@@ -109,11 +120,47 @@ public class ChatSseService {
             emitter.send(SseEmitter.event()
                     .name(ChatSseEventType.END.getValue())
                     .data(endData));
-        } catch (IOException e) {
-            log.warn("SSE end event send failed - chatSessionId: {}", chatSessionId, e);
+        } catch (RuntimeException | IOException e) {
+            if (isDisconnectedClient(e)) {
+                log.debug("SSE end event skipped because client disconnected - chatSessionId: {}, message: {}",
+                        chatSessionId,
+                        e.getMessage());
+            } else {
+                log.warn("SSE end event send failed - chatSessionId: {}", chatSessionId, e);
+            }
         } finally {
-            emitter.complete();
+            try {
+                emitter.complete();
+            } catch (RuntimeException e) {
+                if (isDisconnectedClient(e)) {
+                    log.debug("SSE emitter was already closed - chatSessionId: {}, message: {}",
+                            chatSessionId,
+                            e.getMessage());
+                } else {
+                    throw e;
+                }
+            }
             log.info("SSE connection cleaned up - chatSessionId: {}", chatSessionId);
         }
+    }
+
+    private boolean isDisconnectedClient(Throwable error) {
+        Throwable current = error;
+        while (current != null) {
+            if (current instanceof AsyncRequestNotUsableException
+                    || "ClientAbortException".equals(current.getClass().getSimpleName())) {
+                return true;
+            }
+            String message = current.getMessage();
+            if (message != null && (message.contains("Broken pipe")
+                    || message.contains("Connection reset")
+                    || message.contains("connection was aborted")
+                    || message.contains("disconnected client")
+                    || message.contains("ServletOutputStream failed to flush"))) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 }

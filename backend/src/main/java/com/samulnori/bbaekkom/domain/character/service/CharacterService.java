@@ -36,10 +36,9 @@ public class CharacterService {
     public CharacterDetailResponse getRecentCharacter(Long userId, Long profileId) {
         ownershipValidator.validateProfileOwner(profileId, userId);
 
-        Character character = characterRepository.findFirstByProfileIdOrderByLastChatAtDesc(profileId)
-                .orElseThrow(() -> new BbaekkomException(ErrorCode.CHARACTER_NOT_FOUND));
-
-        return CharacterDetailResponse.from(character);
+        return characterRepository.findFirstByProfileIdAndLastChatAtIsNotNullOrderByLastChatAtDesc(profileId)
+                .map(CharacterDetailResponse::from)
+                .orElse(null);
     }
 
     /**
@@ -117,7 +116,7 @@ public class CharacterService {
     private Character findCharacterByIdAndValidateOwnership(Long userId, Long profileId, Long characterId) {
         ownershipValidator.validateProfileOwner(profileId, userId);
 
-        Character character = characterRepository.findById(characterId)
+        Character character = characterRepository.findByIdWithProfile(characterId)
                 .orElseThrow(() -> new BbaekkomException(ErrorCode.CHARACTER_NOT_FOUND));
 
         if (!character.getProfile().getId().equals(profileId)) {

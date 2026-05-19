@@ -1,0 +1,12 @@
+# Python 캐시
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# 평가 결과물 (로컬 실행 산출물)
+evals/**/reports/
+
+# 문서
+*.md
+*.bat

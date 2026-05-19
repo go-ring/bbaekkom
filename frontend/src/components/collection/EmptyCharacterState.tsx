@@ -8,10 +8,10 @@ function EmptyCharacterState() {
       <View className="self-center rounded-full bg-profile-blue p-6">
         <CupCharacter />
       </View>
-      <Text className="mt-6 text-center font-extrabold text-lg text-black">
+      <Text className="mt-6 text-center font-cafe text-lg text-black">
         아직 만난 캐릭터가 없어요.
       </Text>
-      <Text className="mt-2 text-center font-bold text-sm leading-5 text-black/45">
+      <Text className="mt-2 text-center font-cafeAir text-sm leading-5 text-black/55">
         대화를 시작하면 아이와 함께한 친구들이 이곳에 모여요.
       </Text>
     </View>

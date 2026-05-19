@@ -19,7 +19,8 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
             Pageable pageable);
 
     @Query("SELECT cm FROM ChatMessage cm " +
-           "WHERE cm.chatSession.id = :chatSessionId " +
-           "ORDER BY cm.id ASC")
-    List<ChatMessage> findAllByChatSessionIdOrderByIdAsc(@Param("chatSessionId") Long chatSessionId);
+           "WHERE cm.chatSession.id IN :chatSessionIds " +
+           "ORDER BY cm.chatSession.id ASC, cm.id ASC")
+    List<ChatMessage> findAllByChatSessionIdsOrderBySessionIdAndIdAsc(
+            @Param("chatSessionIds") List<Long> chatSessionIds);
 }

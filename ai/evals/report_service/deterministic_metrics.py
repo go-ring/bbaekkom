@@ -3,12 +3,12 @@ from pathlib import Path
 from typing import Any, Dict
 
 from pydantic import ValidationError
+from app.domains.report_service.schemas import ReportResponse
 
 AI_ROOT = Path(__file__).resolve().parents[2]
 if str(AI_ROOT) not in sys.path:
     sys.path.insert(0, str(AI_ROOT))
 
-from app.domains.report_service.schemas import ReportResponse
 
 
 def check_required_fields(response: Dict[str, Any]) -> Dict[str, Any]:
@@ -27,10 +27,13 @@ def build_operational_metrics(measured_latency_ms: int) -> Dict[str, Any]:
 
 
 def run_common_checks(
-    response: Dict[str, Any], measured_latency_ms: int
+    response: Dict[str, Any], measured_latency_ms: int, skip_schema: bool = False
 ) -> Dict[str, Any]:
     """모든 기능에 공통으로 적용되는 검사를 실행한다."""
-    required_fields = check_required_fields(response)
+    if skip_schema:
+        required_fields = {"passed": True, "errors": [], "skipped": True}
+    else:
+        required_fields = check_required_fields(response)
     return {
         "passed": required_fields["passed"],
         "required_fields": required_fields,

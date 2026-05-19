@@ -6,6 +6,7 @@ class TtsSynthesizeRequest(BaseModel):
 
     text: str
     voice_type: str | None = Field(default=None, alias="voiceType")
+    chat_session_id: int | None = Field(default=None, alias="chatSessionId")
 
 
 class TtsAudioResponse(BaseModel):

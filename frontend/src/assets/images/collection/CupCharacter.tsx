@@ -1,8 +1,12 @@
 import Svg, { Circle, Ellipse, Line, Path, Rect } from 'react-native-svg';
 
-function CupCharacter() {
+type CupCharacterProps = {
+  size?: number;
+};
+
+function CupCharacter({ size = 112 }: CupCharacterProps) {
   return (
-    <Svg width={112} height={112} viewBox="0 0 112 112" fill="none">
+    <Svg width={size} height={size} viewBox="0 0 112 112" fill="none">
       <Ellipse cx={56} cy={93} rx={28} ry={6} fill="#000000" opacity={0.08} />
       <Path
         d="M31 32H81L76 83C75 91 68 97 60 97H52C44 97 37 91 36 83L31 32Z"

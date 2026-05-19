@@ -34,4 +34,11 @@ public class ReportKeyword {
     @Column(nullable = false, columnDefinition = "int unsigned")
     private Integer frequency;
 
+    public static ReportKeyword create(Report report, String keyword, Integer frequency) {
+        ReportKeyword reportKeyword = new ReportKeyword();
+        reportKeyword.report = report;
+        reportKeyword.keyword = keyword;
+        reportKeyword.frequency = frequency;
+        return reportKeyword;
+    }
 }

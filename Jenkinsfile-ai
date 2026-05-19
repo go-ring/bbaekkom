@@ -1,5 +1,11 @@
+// master 브랜치 배포 전용 파이프라인 (CD)
+// MR 빌드 검증은 Jenkinsfile-ai-ci를 사용하세요.
 pipeline {
     agent any
+
+    options {
+        gitLabConnection('bbaekkom-gitlab')
+    }
 
     environment {
         GIT_URL = "https://lab.ssafy.com/s14-final/S14P31B108.git"
@@ -8,20 +14,20 @@ pipeline {
         // dockerhub-token Credential에서 username(_USR)과 password(_PSW)를 자동으로 분리
         DOCKER_HUB_CREDS = credentials('dockerhub-token')
 
-        // TODO: AI 서버 Credentials를 젠킨스에 등록 후 아래 값을 설정하세요.
         AI_SSH_CREDENTIAL_ID = "ai-server-ssh-key"
-        AI_SERVER_USER = "ubuntu"
+        AI_SERVER_USER = "bbaekkom"
         AI_SERVER_IP = credentials('ai-server-ip')
 
-        DEPLOY_PATH = "/home/ubuntu/bbaekkom"
+        // {username}/{projectname}
+        DEPLOY_PATH = "/home/bbaekkom/bbaekkom" 
     }
-
 
     stages {
         stage('1. Git Checkout') {
             steps {
+                updateGitlabCommitStatus name: 'jenkins-deploy', state: 'running'
                 echo "🚀 깃랩에서 소스 코드를 가져오는 중..."
-                git branch: 'master', credentialsId: "${GIT_CREDENTIAL_ID}", url: "${GIT_URL}"
+                checkout scm
             }
         }
 
@@ -33,6 +39,13 @@ pipeline {
         }
 
         stage('3. Build & Push AI') {
+            // ai 코드가 변경되거나 사용자가 수동으로 빌드한 경우 실행
+            when {
+                anyOf {
+                    changeset "ai/**"
+                    triggeredBy 'UserIdCause'
+                }
+            }
             steps {
                 script {
                     dir('ai') {
@@ -47,38 +60,71 @@ pipeline {
         }
 
         stage('4. Deploy AI to PROD Server') {
+            // ai/infra 코드가 변경되거나 사용자가 수동으로 빌드한 경우 실행
             when {
-                anyOf { branch 'master'; branch 'main' }
+                anyOf {
+                    changeset "ai/**"
+                    changeset "infra/**"
+                    triggeredBy 'UserIdCause'
+                }
             }
             steps {
                 echo "============================================="
                 echo "🤖 [AI Deploy] AI 서버 배포 시작"
                 echo "============================================="
-                
+
                 withCredentials([
                     file(credentialsId: 'env-file', variable: 'ENV_FILE')
                 ]) {
                     sshagent(credentials: [AI_SSH_CREDENTIAL_ID]) {
                         sh """
                         # 1. 원격 서버에 배포 폴더 구조 생성
-                        ssh -o StrictHostKeyChecking=no ${AI_SERVER_USER}@${AI_SERVER_IP} 'mkdir -p ${DEPLOY_PATH}'
-                        
+                        ssh -o StrictHostKeyChecking=no ${AI_SERVER_USER}@${AI_SERVER_IP} 'mkdir -p ${DEPLOY_PATH}/infra'
+
                         # 2. 환경변수 파일 전송
                         scp -o StrictHostKeyChecking=no \$ENV_FILE ${AI_SERVER_USER}@${AI_SERVER_IP}:${DEPLOY_PATH}/.env
-                        
+
                         # 3. Docker Compose 파일 전송
                         scp -o StrictHostKeyChecking=no infra/docker-compose-ai.yml ${AI_SERVER_USER}@${AI_SERVER_IP}:${DEPLOY_PATH}/infra/
-                        
+
                         # 4. 최신 이미지 Pull 및 컨테이너 재실행
                         ssh -o StrictHostKeyChecking=no ${AI_SERVER_USER}@${AI_SERVER_IP} '
                             cd ${DEPLOY_PATH}
                             export DOCKER_HUB_USERNAME=${DOCKER_HUB_CREDS_USR}
                             docker pull ${DOCKER_HUB_CREDS_USR}/bbaekkom-ai:latest
-                            docker-compose -f infra/docker-compose-ai.yml up -d
+                            docker compose -f infra/docker-compose-ai.yml --env-file .env up -d --force-recreate
                             docker image prune -f
                         '
                         """
                     }
+                }
+            }
+        }
+
+        stage('5. Health Check') {
+            steps {
+                echo "🔍 배포 후 AI 서버 상태 확인 중..."
+                sshagent(credentials: [AI_SSH_CREDENTIAL_ID]) {
+                    sh """
+                    ssh -o StrictHostKeyChecking=no ${AI_SERVER_USER}@${AI_SERVER_IP} /bin/bash << 'EOF'
+                        echo "🚀 헬스체크 루프 시작..."
+                        for i in {1..18}; do
+                            echo "헬스체크 중... (\$i/18)"
+                            AI_STATUS=\$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/ || echo '000')
+
+                            if [ "\$AI_STATUS" = "200" ]; then
+                                echo "✅ AI 서버 정상 작동 확인!"
+                                exit 0
+                            fi
+
+                            echo "⚠️ 대기 중... (AI: \$AI_STATUS)"
+                            sleep 10
+                        done
+
+                        echo "❌ Health Check 실패: AI 서버가 정상적으로 응답하지 않습니다."
+                        exit 1
+EOF
+                    """
                 }
             }
         }
@@ -90,7 +136,7 @@ pipeline {
             cleanWs()
         }
         success {
-            echo "🎉 [SUCCESS] AI CI/CD 파이프라인 통과!"
+            echo "🎉 [SUCCESS] AI 배포 완료!"
         }
         failure {
             echo "🚨 [FAILURE] AI 빌드 또는 배포 실패! 젠킨스 로그를 확인해주세요."

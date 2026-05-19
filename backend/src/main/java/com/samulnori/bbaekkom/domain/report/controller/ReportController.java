@@ -25,14 +25,6 @@ public class ReportController {
 
     private final ReportService reportService;
 
-    /**
-     * 월 별 리포트 생성 여부 조회 API
-     *
-     * @param profileId 프로필 ID
-     * @param year 조회할 년도 (선택)
-     * @param month 조회할 월 (선택)
-     * @return 월 별 리포트 생성 여부 조회 결과
-     */
     @GetMapping
     public ResponseEntity<ApiResponse<MonthlyReportResponse>> getMonthlyReportStatus(
             @AuthenticationPrincipal Long userId,
@@ -50,13 +42,6 @@ public class ReportController {
                         response));
     }
 
-    /**
-     * 일 별 리포트 목록 조회 API
-     *
-     * @param profileId 프로필 ID
-     * @param date 조회할 날짜 (YYYY-MM-DD)
-     * @return 일 별 리포트 목록 조회 결과
-     */
     @GetMapping("/daily")
     public ResponseEntity<ApiResponse<DailyReportListResponse>> getDailyReportList(
             @AuthenticationPrincipal Long userId,
@@ -73,13 +58,6 @@ public class ReportController {
                         response));
     }
 
-    /**
-     * 주간 리포트 상세 조회 API
-     *
-     * @param profileId 프로필 ID
-     * @param reportId 리포트 ID
-     * @return 주간 리포트 상세 정보
-     */
     @GetMapping("/{report_id}")
     public ResponseEntity<ApiResponse<WeeklyReportDetailResponse>> getWeeklyReportDetail(
             @AuthenticationPrincipal Long userId,
@@ -95,4 +73,5 @@ public class ReportController {
                         "주간 리포트 상세 조회 성공",
                         response));
     }
+
 }
