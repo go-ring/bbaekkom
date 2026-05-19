@@ -2,11 +2,17 @@ spring:
   application:
     name: bbaekkom
 
+  # graceful shutdown을 30초간 기다림
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+
   datasource:
     url: jdbc:mysql://${MYSQL_HOST}:${MYSQL_PORT}/${MYSQL_DATABASE}?serverTimezone=Asia/Seoul&createDatabaseIfNotExist=true
     username: ${MYSQL_USERNAME}
     password: ${MYSQL_ROOT_PASSWORD}
 
+  jpa:
+    open-in-view: false
 
   flyway:
     enabled: true
@@ -14,8 +20,8 @@ spring:
 
   servlet:
     multipart:
-      max-file-size: 10MB
-      max-request-size: 10MB
+      max-file-size: 50MB
+      max-request-size: 50MB
 
   data:
     redis:
@@ -64,5 +70,33 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health, prometheus
       base-path: /api/actuator
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+# Docker stop 또는 배포 슬롯 전환 시 진행 중인 요청을 끊지 않고 정상 종료
+server:
+  shutdown: graceful
+
+report:
+  generation:
+    cron: ${REPORT_GENERATION_CRON:0 0 0 * * MON}
+    zone: ${REPORT_GENERATION_ZONE:Asia/Seoul}
+
+character:
+  creation:
+    daily-limit: ${CHARACTER_CREATION_DAILY_LIMIT:3}
+
+smartthings:
+  api-base-url: ${SMARTTHINGS_API_BASE_URL:https://api.smartthings.com}
+  auth-base-url: ${SMARTTHINGS_AUTH_BASE_URL:https://api.smartthings.com/oauth/authorize}
+  token-url: ${SMARTTHINGS_TOKEN_URL:https://api.smartthings.com/oauth/token}
+  client-id: ${SMARTTHINGS_CLIENT_ID:}
+  client-secret: ${SMARTTHINGS_CLIENT_SECRET:}
+  redirect-uri: ${SMARTTHINGS_REDIRECT_URI:}
+  app-redirect-uri: ${SMARTTHINGS_APP_REDIRECT_URI:}
+  token-secret: ${SMARTTHINGS_TOKEN_SECRET:}
+  connect-timeout-ms: ${SMARTTHINGS_CONNECT_TIMEOUT_MS:3000}
+  response-timeout-ms: ${SMARTTHINGS_RESPONSE_TIMEOUT_MS:10000}

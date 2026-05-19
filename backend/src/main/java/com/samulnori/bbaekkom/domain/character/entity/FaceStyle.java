@@ -30,4 +30,11 @@ public class FaceStyle {
 
     @Column(name = "style_code", nullable = false, length = 50)
     private String styleCode;
+
+    public static FaceStyle create(Personality personality, String styleCode) {
+        FaceStyle faceStyle = new FaceStyle();
+        faceStyle.personality = personality;
+        faceStyle.styleCode = styleCode;
+        return faceStyle;
+    }
 }

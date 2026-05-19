@@ -11,11 +11,11 @@ import type { SettingToggleProps } from '../../types/mypage';
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 function SettingToggle({ value, onValueChange }: SettingToggleProps) {
-  const translateX = useSharedValue(value ? 24 : 0);
+  const translateX = useSharedValue(value ? 22 : 0);
   const progress = useSharedValue(value ? 1 : 0);
 
   useEffect(() => {
-    translateX.value = withSpring(value ? 24 : 0, {
+    translateX.value = withSpring(value ? 22 : 0, {
       damping: 15,
       stiffness: 150,
     });

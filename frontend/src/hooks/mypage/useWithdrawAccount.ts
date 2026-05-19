@@ -1,23 +1,12 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { withdrawMyPageAccount } from '../../api/mypage/withdrawAccount';
-import { clearRefreshToken } from '../../services/authTokenStorage';
-import { useAuthStore } from '../../store/useAuthStore';
-import { useSelectedProfileStore } from '../../store/useSelectedProfileStore';
+import { clearAuthSession } from '../../services/authSession';
 
 export function useWithdrawAccount() {
-  const queryClient = useQueryClient();
-  const clearAccessToken = useAuthStore((state) => state.clearAccessToken);
-  const clearSelectedProfileId = useSelectedProfileStore(
-    (state) => state.clearSelectedProfileId,
-  );
-
   return useMutation({
     mutationFn: withdrawMyPageAccount,
     onSuccess: async () => {
-      clearAccessToken();
-      clearSelectedProfileId();
-      queryClient.clear();
-      await clearRefreshToken();
+      await clearAuthSession({ clearSocialSession: true });
     },
   });
 }

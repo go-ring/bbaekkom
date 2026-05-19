@@ -1,6 +1,7 @@
 package com.samulnori.bbaekkom.domain.character.repository;
 
 import com.samulnori.bbaekkom.domain.character.entity.Character;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -27,5 +28,6 @@ public interface CharacterRepository extends JpaRepository<Character, Long> {
 
     Page<Character> findAllByProfileId(Long profileId, Pageable pageable);
 
-    Optional<Character> findFirstByProfileIdOrderByLastChatAtDesc(Long profileId);
+    @EntityGraph(attributePaths = {"profile", "profile.user", "faceStyle", "faceStyle.personality"})
+    Optional<Character> findFirstByProfileIdAndLastChatAtIsNotNullOrderByLastChatAtDesc(Long profileId);
 }

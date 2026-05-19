@@ -43,6 +43,27 @@ services:
     environment:
       TZ: Asia/Seoul
 
+  bbaekkom-ai-postgres:
+    image: pgvector/pgvector:pg15
+    container_name: bbaekkom-ai-postgres-local
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: ${AI_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${AI_POSTGRES_PASSWORD}
+      POSTGRES_DB: ${AI_POSTGRES_DB}
+      TZ: Asia/Seoul
+    volumes:
+      - ai-postgres-data:/var/lib/postgresql/data
+
+  bbaekkom-ai-redis:
+    image: redis:alpine
+    container_name: bbaekkom-ai-redis-local
+    ports:
+      - "6380:6379"
+    environment:
+      TZ: Asia/Seoul
+
   bbaekkom-ai:
     container_name: bbaekkom-ai-local
     build:
@@ -54,6 +75,22 @@ services:
       - ../.env
     environment:
       - TZ=Asia/Seoul
+      - REDIS_HOST=bbaekkom-ai-redis
+      - REDIS_PORT=6379
+      - DB_HOST=bbaekkom-ai-postgres
+      - DB_PORT=5432
+      - HF_HOME=/root/.cache/huggingface
+      - TORCH_HOME=/root/.cache/torch
+      - XDG_CACHE_HOME=/root/.cache
+      - VISION_DETECTOR_SAM_MODEL=/app/weights/sam_b.pt
+    volumes:
+      - ai-huggingface-cache:/root/.cache/huggingface
+      - ai-torch-cache:/root/.cache/torch
+      - ai-ultralytics-cache:/root/.config/Ultralytics
+      - ai-ultralytics-weights:/app/weights
+    depends_on:
+      - bbaekkom-ai-postgres
+      - bbaekkom-ai-redis
     restart: unless-stopped
     deploy:
       resources:
@@ -65,3 +102,8 @@ services:
 
 volumes:
   mysql-data:
+  ai-postgres-data:
+  ai-huggingface-cache:
+  ai-torch-cache:
+  ai-ultralytics-cache:
+  ai-ultralytics-weights:

@@ -1,11 +1,6 @@
 import { API_BASE_URL } from '@env';
 import axios, { AxiosHeaders } from 'axios';
-import { tokenRefreshClient } from './auth/tokenRefreshClient';
-import {
-  clearRefreshToken,
-  getRefreshToken,
-  saveRefreshToken,
-} from '../services/authTokenStorage';
+import { refreshAuthTokens } from '../services/tokenRefreshService';
 import { useAuthStore } from '../store/useAuthStore';
 
 declare module 'axios' {
@@ -24,20 +19,12 @@ export interface ApiResponse<T> {
   data: T;
 }
 
-type TokenRefreshData = {
-  accessToken: string;
-  refreshToken: string;
-  tokenType: 'Bearer' | string;
-};
-
 export const api = axios.create({
   baseURL: BASE_URL,
   headers: {
     'Content-Type': 'application/json',
   },
 });
-
-let refreshTokenRequest: Promise<TokenRefreshData> | null = null;
 
 api.interceptors.request.use((config) => {
   const accessToken = config.accessToken || useAuthStore.getState().accessToken;
@@ -48,19 +35,6 @@ api.interceptors.request.use((config) => {
 
   return config;
 });
-
-async function requestTokenRefresh(refreshToken: string) {
-  const response = await tokenRefreshClient.post<ApiResponse<TokenRefreshData>>(
-    '/auth/token/refresh',
-    { refreshToken },
-  );
-  return response.data.data;
-}
-
-async function clearAuthState() {
-  useAuthStore.getState().clearAccessToken();
-  await clearRefreshToken();
-}
 
 api.interceptors.response.use(
   (response) => response,
@@ -87,23 +61,7 @@ api.interceptors.response.use(
     originalRequest._retry = true;
 
     try {
-      const refreshToken = await getRefreshToken();
-
-      if (!refreshToken) {
-        await clearAuthState();
-        return Promise.reject(error);
-      }
-
-      if (!refreshTokenRequest) {
-        refreshTokenRequest = requestTokenRefresh(refreshToken).finally(() => {
-          refreshTokenRequest = null;
-        });
-      }
-
-      const refreshed = await refreshTokenRequest;
-
-      useAuthStore.getState().setAccessToken(refreshed.accessToken);
-      await saveRefreshToken(refreshed.refreshToken);
+      const refreshed = await refreshAuthTokens();
 
       originalRequest.headers = AxiosHeaders.from(originalRequest.headers);
       originalRequest.headers.set(
@@ -113,7 +71,6 @@ api.interceptors.response.use(
 
       return api(originalRequest);
     } catch (refreshError) {
-      await clearAuthState();
       return Promise.reject(refreshError);
     }
   },

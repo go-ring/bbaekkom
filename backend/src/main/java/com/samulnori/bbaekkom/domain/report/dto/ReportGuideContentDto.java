@@ -21,7 +21,7 @@ public class ReportGuideContentDto {
     public static class GuideItemDto {
         private Integer step;
         private String title;
-        private String timing;
-        private String description;
+        private String action;
+        private List<String> details;
     }
 }

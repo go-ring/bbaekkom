@@ -17,6 +17,7 @@ RUN ./gradlew bootJar --no-daemon
 
 # Runtime
 FROM eclipse-temurin:21-jre-alpine
+RUN apk add --no-cache wget
 WORKDIR /app
 
 # 보안을 위한 전용 일반 계정 생성 및 전환
@@ -26,6 +27,9 @@ USER spring:spring
 # 빌드 스테이지에서 생성된 결과물만 복사
 COPY --from=builder /app/build/libs/*.jar app.jar
 
-# -Xms1024m, -Xmx1024m: 1GB 고정 할당으로 성능 확보 및 리사이징 부하 방지
-# -XX:+UseG1GC: 최신 가비지 컬렉터 사용
-ENTRYPOINT ["java", "-Xms1024m", "-Xmx1024m", "-XX:+UseG1GC", "-jar", "app.jar"]
+# JVM 옵스는 환경 변수 JAVA_OPTS로 외부 주입 (컨테이너 생성 시 -e JAVA_OPTS="-Xmx1024m" 등으로 전달)
+# -XX:+UseG1GC: 최신 가비지 컬렉터
+HEALTHCHECK --interval=10s --timeout=3s --start-period=40s --retries=12 \
+  CMD wget -q -O /dev/null http://localhost:8080/api/actuator/health || exit 1
+
+ENTRYPOINT ["sh", "-c", "java ${JAVA_OPTS} -XX:+UseG1GC -jar app.jar"]

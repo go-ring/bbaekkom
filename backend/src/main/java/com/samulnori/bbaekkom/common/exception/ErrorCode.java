@@ -75,12 +75,14 @@ public enum ErrorCode {
     // ========================
     /** 존재하지 않는 캐릭터 */
     CHARACTER_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 캐릭터입니다."),
+    CHARACTER_DAILY_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "오늘 만들 수 있는 캐릭터를 모두 만들었어요."),
     OBJECT_CANDIDATE_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 객체 후보입니다."),
     OBJECT_CANDIDATE_IMAGE_NOT_FOUND(HttpStatus.NOT_FOUND, "객체 후보 이미지를 찾을 수 없습니다."),
     FACE_STYLE_NOT_FOUND(HttpStatus.NOT_FOUND, "캐릭터 성격에 맞는 얼굴 스타일을 찾을 수 없습니다."),
     FACE_ASSET_NOT_FOUND(HttpStatus.NOT_FOUND, "기본 표정 파츠를 찾을 수 없습니다."),
     CHARACTER_IMAGE_STORAGE_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "캐릭터 이미지 저장 중 오류가 발생했습니다."),
     CHARACTER_THUMBNAIL_GENERATION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "캐릭터 썸네일 생성 중 오류가 발생했습니다."),
+    DEFAULT_CHARACTER_CREATION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "기본 캐릭터 생성 중 오류가 발생했습니다."),
     /** 사물 이미지 파일 누락 */
     OBJECT_IMAGE_FILE_REQUIRED(HttpStatus.BAD_REQUEST, "이미지 파일은 필수입니다."),
     /** 지원하지 않는 사물 이미지 파일 형식 */
@@ -115,6 +117,8 @@ public enum ErrorCode {
     AI_SERVER_TIMEOUT(HttpStatus.GATEWAY_TIMEOUT, "AI 서버 응답 시간이 초과되었습니다."),
     /** AI 서버 응답 처리 실패 */
     AI_SERVER_RESPONSE_ERROR(HttpStatus.BAD_GATEWAY, "AI 서버 응답 처리 중 오류가 발생했습니다."),
+    /** TTS 제공자 요청 한도 초과 */
+    AI_TTS_RATE_LIMITED(HttpStatus.SERVICE_UNAVAILABLE, "음성 생성 요청이 많아 잠시 지연되고 있습니다. 잠시 후 다시 시도해주세요."),
     /** AI 채팅 메시지 처리 실패 */
     AI_CHAT_MESSAGE_PROCESSING_FAILED(HttpStatus.BAD_GATEWAY, "AI 채팅 메시지 처리 중 오류가 발생했습니다."),
     /** AI 대화 요약 처리 실패 */
@@ -127,8 +131,22 @@ public enum ErrorCode {
     // ========================
     // 보고서 (Report)
     // ========================
+    /** AI 보고서 생성 실패 */
+    AI_REPORT_GENERATION_FAILED(HttpStatus.BAD_GATEWAY, "AI 보고서 생성 중 오류가 발생했습니다."),
     /** 존재하지 않는 보고서 */
-    REPORT_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 보고서입니다.");
+    REPORT_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 보고서입니다."),
+
+    // ========================
+    // SmartThings
+    // ========================
+    SMARTTHINGS_CONFIG_MISSING(HttpStatus.INTERNAL_SERVER_ERROR, "스마트싱스 설정이 누락되었습니다."),
+    SMARTTHINGS_NOT_CONNECTED(HttpStatus.BAD_REQUEST, "스마트싱스가 연동되지 않았습니다."),
+    SMARTTHINGS_DEVICE_NOT_FOUND(HttpStatus.NOT_FOUND, "스마트싱스 기기를 찾을 수 없습니다."),
+    SMARTTHINGS_DEFAULT_LIGHT_NOT_FOUND(HttpStatus.NOT_FOUND, "기본 스마트싱스 조명을 찾을 수 없습니다."),
+    SMARTTHINGS_INVALID_COMMAND(HttpStatus.BAD_REQUEST, "스마트싱스 명령이 올바르지 않습니다."),
+    SMARTTHINGS_API_REQUEST_FAILED(HttpStatus.BAD_GATEWAY, "스마트싱스 API 요청에 실패했습니다."),
+    SMARTTHINGS_API_CONNECTION_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "스마트싱스 API에 연결할 수 없습니다."),
+    SMARTTHINGS_TOKEN_CRYPTO_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "스마트싱스 토큰 암호화에 실패했습니다.");
 
     /** HTTP 상태 코드 */
     private final HttpStatus httpStatus;

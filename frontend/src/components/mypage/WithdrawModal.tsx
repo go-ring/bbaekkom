@@ -61,7 +61,7 @@ function WithdrawModal({
         </Animated.View>
 
         <Animated.View
-          className="rounded-t-[40px] bg-background-base px-6 pb-12 pt-4 shadow-2xl"
+          className="rounded-t-[40px] bg-white px-6 pb-12 pt-4 shadow-2xl"
           style={sheetStyle}
         >
           {/* Handle */}
@@ -70,11 +70,10 @@ function WithdrawModal({
           </View>
 
           {/* Sad Character Peeking (Decorative) */}
-          <View className="absolute -top-12 left-10 flex-row items-end">
+          {/* <View className="absolute -top-12 left-10 flex-row items-end">
             <View className="h-14 w-14 overflow-hidden rounded-full border-4 border-white bg-zinc-400 shadow-sm">
               <View className="absolute bottom-1 right-2 -rotate-6 flex-row items-end">
                 <View className="h-5 w-5 items-center justify-end rounded-full bg-white pb-0.5 shadow-sm">
-                  {/* Sad eye */}
                   <View className="mb-1 h-0.5 w-2 rounded-full bg-zinc-900" />
                 </View>
                 <View className="-ml-1.5 h-5 w-5 items-center justify-end rounded-full bg-white pb-1 shadow-sm">
@@ -82,37 +81,37 @@ function WithdrawModal({
                 </View>
               </View>
             </View>
-          </View>
+          </View> */}
 
-          <View className="rounded-[40px] border border-black/5 bg-white p-8 shadow-sm">
-            <View className="mb-6 items-center">
-              <Text className="text-center font-extrabold text-2xl text-black">
+          <View className="rounded-[40px] bg-white px-2">
+            <View className="items-center p-6">
+              <Text className="text-center font-cafe text-2xl text-black">
                 정말 탈퇴하시겠습니까?
               </Text>
-              <Text className="mt-3 text-center font-bold text-base leading-6 text-black/40">
+              <Text className="mt-3 text-center font-cafe text-base leading-6 text-black/40">
                 회원 탈퇴 시 모든 프로필 정보와 기록이{'\n'}
                 삭제되며 다시 복구할 수 없어요.
               </Text>
             </View>
 
-            <View className="mt-8 gap-3">
+            <View className="mt-6 gap-3">
               <Pressable
                 accessibilityRole="button"
-                className={`items-center rounded-2xl bg-error py-5 shadow-sm ${isDeleting ? 'opacity-50' : ''}`}
+                className={`font-lg items-center rounded-full bg-error py-5 shadow-sm ${isDeleting ? 'opacity-50' : ''}`}
                 onPress={onConfirm}
                 disabled={isDeleting}
               >
-                <Text className="font-extrabold text-lg text-white">
+                <Text className="font-cafe text-lg text-white">
                   {isDeleting ? '탈퇴 처리 중...' : '네, 탈퇴할게요'}
                 </Text>
               </Pressable>
 
               <Pressable
                 accessibilityRole="button"
-                className="items-center rounded-2xl bg-background-base py-5"
+                className="items-center rounded-full border border-black/5 bg-background-gray py-5"
                 onPress={onClose}
               >
-                <Text className="font-extrabold text-lg text-black/60">
+                <Text className="font-cafe text-lg text-black/60">
                   아니요, 계속 이용할게요
                 </Text>
               </Pressable>

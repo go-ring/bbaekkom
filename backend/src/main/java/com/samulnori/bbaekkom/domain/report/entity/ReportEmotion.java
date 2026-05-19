@@ -14,6 +14,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 @Entity
 @Getter
@@ -37,4 +38,18 @@ public class ReportEmotion {
     @Column(name = "score", nullable = false, precision = 3, scale = 2)
     private BigDecimal score;
 
+    public static ReportEmotion create(Report report, Emotion emotion, BigDecimal score) {
+        ReportEmotion reportEmotion = new ReportEmotion();
+        reportEmotion.report = report;
+        reportEmotion.emotion = emotion;
+        reportEmotion.score = normalizeScore(score);
+        return reportEmotion;
+    }
+
+    private static BigDecimal normalizeScore(BigDecimal score) {
+        if (score == null) {
+            return null;
+        }
+        return score.setScale(2, RoundingMode.HALF_UP);
+    }
 }

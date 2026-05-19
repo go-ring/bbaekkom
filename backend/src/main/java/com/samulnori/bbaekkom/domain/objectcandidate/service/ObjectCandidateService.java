@@ -21,11 +21,13 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class ObjectCandidateService {
 
     private static final Duration CANDIDATE_TTL = Duration.ofMinutes(30);
@@ -45,10 +47,17 @@ public class ObjectCandidateService {
             Long currentUserId,
             Long profileId,
             ObjectCandidateCheckRequest request) {
+        long startedAt = System.currentTimeMillis();
         ownershipValidator.validateProfileOwner(profileId, currentUserId);
 
         MultipartFile image = request.getImage();
         validateImage(image);
+        log.debug(
+                "Object candidate detection started - profileId={}, fileName={}, contentType={}, imageBytes={}",
+                profileId,
+                image.getOriginalFilename(),
+                image.getContentType(),
+                image.getSize());
 
         ObjectCandidateAiResponse aiResponse = objectCandidateAiClient.extractObjectCandidate(
                 ObjectCandidateAiRequest.builder()
@@ -56,9 +65,21 @@ public class ObjectCandidateService {
                         .fileName(image.getOriginalFilename())
                         .contentType(image.getContentType())
                         .build());
+        log.debug(
+                "Object candidate AI response received - profileId={}, candidates={}, imageSize={}x{}, originalImageSize={}x{}",
+                profileId,
+                aiResponse == null || aiResponse.getCandidates() == null ? null : aiResponse.getCandidates().size(),
+                aiResponse == null ? null : aiResponse.getImageWidth(),
+                aiResponse == null ? null : aiResponse.getImageHeight(),
+                aiResponse == null ? null : aiResponse.getOriginalImageWidth(),
+                aiResponse == null ? null : aiResponse.getOriginalImageHeight());
 
         ObjectCandidateAiCandidateResponse aiCandidate = selectCandidate(aiResponse);
         if (aiCandidate == null) {
+            log.debug(
+                    "Object candidate not found - profileId={}, elapsedMs={}",
+                    profileId,
+                    System.currentTimeMillis() - startedAt);
             return ObjectCandidateCheckResponse.empty(profileId);
         }
 
@@ -67,11 +88,24 @@ public class ObjectCandidateService {
         String candidateId = UUID.randomUUID().toString();
         String s3Key = createS3Key(profileId, candidateId);
         ObjectCandidateAiImageResponse cutoutImage = aiCandidate.getCutoutImage();
+        log.debug(
+                "Object candidate selected - profileId={}, candidateId={}, objectName={}, confidence={}, s3Key={}",
+                profileId,
+                candidateId,
+                aiCandidate.getObjectName(),
+                aiCandidate.getConfidence(),
+                s3Key);
 
         objectCandidateS3Storage.uploadBase64Image(
                 s3Key,
                 cutoutImage.getBase64(),
                 cutoutImage.getContentType());
+        log.debug(
+                "Object candidate cutout uploaded - profileId={}, candidateId={}, contentType={}, s3Key={}",
+                profileId,
+                candidateId,
+                cutoutImage.getContentType(),
+                s3Key);
 
         try {
             ObjectCandidateResponse candidateResponse = createCandidateResponse(
@@ -82,11 +116,24 @@ public class ObjectCandidateService {
 
             cacheCandidate(profileId, s3Key, candidateResponse);
 
+            log.debug(
+                    "Object candidate detection completed - profileId={}, candidateId={}, objectName={}, elapsedMs={}",
+                    profileId,
+                    candidateId,
+                    candidateResponse.getObjectName(),
+                    System.currentTimeMillis() - startedAt);
+
             return ObjectCandidateCheckResponse.builder()
                     .profileId(profileId)
                     .candidate(candidateResponse)
                     .build();
         } catch (BbaekkomException e) {
+            log.warn(
+                    "Object candidate detection failed after cutout upload - profileId={}, candidateId={}, s3Key={}",
+                    profileId,
+                    candidateId,
+                    s3Key,
+                    e);
             objectCandidateS3Storage.deleteQuietly(s3Key);
             throw e;
         }

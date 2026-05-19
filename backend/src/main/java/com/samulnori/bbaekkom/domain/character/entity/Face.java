@@ -49,4 +49,23 @@ public class Face {
 
     @Column(name = "part_metadata", nullable = false, columnDefinition = "json")
     private String partMetadata;
+
+    public static Face create(
+            FaceStyle faceStyle,
+            Emotion emotion,
+            String leftEyeUrl,
+            String rightEyeUrl,
+            String noseUrl,
+            String mouthUrl,
+            String partMetadata) {
+        Face face = new Face();
+        face.faceStyle = faceStyle;
+        face.emotion = emotion;
+        face.leftEyeUrl = leftEyeUrl;
+        face.rightEyeUrl = rightEyeUrl;
+        face.noseUrl = noseUrl;
+        face.mouthUrl = mouthUrl;
+        face.partMetadata = partMetadata;
+        return face;
+    }
 }

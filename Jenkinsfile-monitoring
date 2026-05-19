@@ -1,0 +1,95 @@
+// 모니터링 서버 배포 전용 파이프라인
+pipeline {
+    agent any
+
+    options {
+        gitLabConnection('bbaekkom-gitlab')
+    }
+
+    environment {
+        // 백엔드 서버 정보
+        BACKEND_SERVER_IP = credentials('backend-server-ip')
+        
+        // 모니터링 서버 정보
+        MONITORING_SSH_CREDENTIAL_ID = "monitoring-server-ssh-key"
+        MONITORING_SERVER_USER = "ubuntu"
+        MONITORING_SERVER_IP = credentials('monitoring-server-ip')
+
+        DEPLOY_PATH = "/home/ubuntu/bbaekkom"
+    }
+
+    stages {
+        stage('1. Git Checkout') {
+            steps {
+                echo "🚀 깃랩에서 소스 코드를 가져오는 중..."
+                checkout scm
+            }
+        }
+
+        stage('2. Prepare Monitoring Config') {
+            steps {
+                echo "🛠️ 프로메테우스 설정 파일에 백엔드 서버 IP를 주입합니다..."
+                script {
+                    // prometheus.yml 파일 내의 글자(BACKEND_SERVER_IP)를 젠킨스 변수인 실제 IP로 치환
+                    sh """
+                        sed -i "s/BACKEND_SERVER_IP/\${BACKEND_SERVER_IP}/g" infra/monitoring/prometheus/prometheus.yml
+                    """
+                }
+            }
+        }
+
+        stage('3. Deploy Monitoring to PROD Server') {
+            when {
+                anyOf {
+                    changeset "infra/monitoring/**"
+                    triggeredBy 'UserIdCause'
+                }
+            }
+            steps {
+                echo "============================================="
+                echo "🚀 [Monitoring Deploy] 모니터링 서버 배포 시작"
+                echo "============================================="
+
+                withCredentials([
+                    file(credentialsId: 'env-file', variable: 'ENV_FILE')
+                ]) {
+                    sshagent(credentials: [MONITORING_SSH_CREDENTIAL_ID]) {
+                        sh """
+                        # 1. 원격 서버에 배포 폴더 구조 생성
+                        ssh -o StrictHostKeyChecking=no ${MONITORING_SERVER_USER}@${MONITORING_SERVER_IP} 'mkdir -p ${DEPLOY_PATH}/infra/monitoring'
+
+                        # 2. 환경변수 파일 전송
+                        scp -o StrictHostKeyChecking=no \$ENV_FILE ${MONITORING_SERVER_USER}@${MONITORING_SERVER_IP}:${DEPLOY_PATH}/.env
+
+                        # 3. 모니터링 설정 파일들 통째로 복사
+                        scp -r -o StrictHostKeyChecking=no infra/monitoring/* ${MONITORING_SERVER_USER}@${MONITORING_SERVER_IP}:${DEPLOY_PATH}/infra/monitoring/
+                        
+                        # 4. 배포 스크립트 전송
+                        scp -o StrictHostKeyChecking=no infra/deploy-monitoring.sh ${MONITORING_SERVER_USER}@${MONITORING_SERVER_IP}:${DEPLOY_PATH}/infra/
+
+                        # 5. 스크립트 실행하여 컨테이너 재시작
+                        ssh -o StrictHostKeyChecking=no ${MONITORING_SERVER_USER}@${MONITORING_SERVER_IP} '
+                            cd ${DEPLOY_PATH}
+                            chmod +x infra/deploy-monitoring.sh
+                            ./infra/deploy-monitoring.sh ${MONITORING_SERVER_IP}
+                        '
+                        """
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            echo "🧹 워크스페이스 정리"
+            cleanWs()
+        }
+        success {
+            echo "🎉 [SUCCESS] Monitoring 배포 완료!"
+        }
+        failure {
+            echo "🚨 [FAILURE] Monitoring 배포 실패! 젠킨스 로그를 확인해주세요."
+        }
+    }
+}

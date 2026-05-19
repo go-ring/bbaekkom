@@ -9,6 +9,7 @@ import Animated, {
   Easing,
 } from 'react-native-reanimated';
 import type { ApiResponse } from '../../api/api';
+import BackgroundMusicVolumeControl from '../../components/mypage/BackgroundMusicVolumeControl';
 import MyPageMenuItem from '../../components/mypage/MyPageMenuItem';
 import PinEditModal from '../../components/mypage/PinEditModal';
 import SettingToggle from '../../components/mypage/SettingToggle';
@@ -18,6 +19,7 @@ import { useTogglePushNotification } from '../../hooks/mypage/useTogglePushNotif
 import { useUpdatePin } from '../../hooks/mypage/useUpdatePin';
 import { useVerifyPin } from '../../hooks/mypage/useVerifyPin';
 import { useWithdrawAccount } from '../../hooks/mypage/useWithdrawAccount';
+import { useAudioSettingsStore } from '../../store/useAudioSettingsStore';
 import { usePinModalStore } from '../../store/usePinModalStore';
 import type {
   SettingsScreenProps,
@@ -30,6 +32,18 @@ function SettingsScreen({ navigate }: SettingsScreenProps) {
   const closePinModalStore = usePinModalStore((state) => state.close);
   const setPinModalErrorMessage = usePinModalStore(
     (state) => state.setErrorMessage,
+  );
+  const backgroundMusicVolume = useAudioSettingsStore(
+    (state) => state.backgroundMusicVolume,
+  );
+  const backgroundMusicEnabled = useAudioSettingsStore(
+    (state) => state.backgroundMusicEnabled,
+  );
+  const setBackgroundMusicEnabled = useAudioSettingsStore(
+    (state) => state.setBackgroundMusicEnabled,
+  );
+  const setBackgroundMusicVolume = useAudioSettingsStore(
+    (state) => state.setBackgroundMusicVolume,
   );
 
   const opacity = useSharedValue(0);
@@ -127,7 +141,10 @@ function SettingsScreen({ navigate }: SettingsScreenProps) {
     }
 
     setPinModalErrorMessage(
-      getApiErrorMessage(verifyPinMutation.error, '현재 PIN이 일치하지 않아요.'),
+      getApiErrorMessage(
+        verifyPinMutation.error,
+        '현재 PIN이 일치하지 않아요.',
+      ),
     );
   }, [
     setPinModalErrorMessage,
@@ -164,18 +181,33 @@ function SettingsScreen({ navigate }: SettingsScreenProps) {
       <DetailHeader title="설정" onBack={() => navigate('Profile')} />
 
       <Animated.ScrollView
-        className="flex-1 pt-6"
+        className="flex-1"
         showsVerticalScrollIndicator={false}
         style={animatedStyle}
       >
-        <SettingsSection title="일반">
-          <View className="min-h-16 flex-row items-center justify-between px-6 py-5">
-            <Text className="font-bold text-lg text-black">앱 알림</Text>
+        <SettingsSection title="알림">
+          <View className="min-h-16 flex-row items-center justify-between bg-white px-8 py-5">
+            <Text className="font-cafe text-base text-black">앱 알림</Text>
             <SettingToggle
               value={isNotificationEnabled}
               onValueChange={handleToggleNotification}
             />
           </View>
+        </SettingsSection>
+
+        <SettingsSection title="사운드">
+          <View className="min-h-16 flex-row items-center justify-between bg-white px-8 py-5">
+            <Text className="font-bold text-lg text-black">배경음악</Text>
+            <SettingToggle
+              value={backgroundMusicEnabled}
+              onValueChange={setBackgroundMusicEnabled}
+            />
+          </View>
+          <BackgroundMusicVolumeControl
+            disabled={!backgroundMusicEnabled}
+            value={backgroundMusicVolume}
+            onChange={setBackgroundMusicVolume}
+          />
         </SettingsSection>
 
         <SettingsSection title="계정 관리">
@@ -193,9 +225,9 @@ function SettingsScreen({ navigate }: SettingsScreenProps) {
         </SettingsSection>
 
         <SettingsSection title="서비스 정보">
-          <View className="min-h-16 flex-row items-center justify-between px-8 py-5">
-            <Text className="font-bold text-lg text-black">앱 버전</Text>
-            <Text className="font-bold text-lg text-black/40">v 1.0.0</Text>
+          <View className="min-h-16 flex-row items-center justify-between bg-white px-8 py-5">
+            <Text className="font-cafe text-base text-black">앱 버전</Text>
+            <Text className="font-cafe text-base text-black/40">v 1.0.0</Text>
           </View>
         </SettingsSection>
 
@@ -219,13 +251,12 @@ function SettingsScreen({ navigate }: SettingsScreenProps) {
   );
 }
 
-function SettingsSection({
-  title,
-  children,
-}: SettingsSectionProps) {
+function SettingsSection({ title, children }: SettingsSectionProps) {
   return (
-    <View className="mb-8">
-      <Text className="mb-3 px-8 font-bold text-lg text-black/30">{title}</Text>
+    <View className="mb-3 bg-white py-4">
+      <Text className="px-8 py-2 font-cafe text-base text-black/30">
+        {title}
+      </Text>
       <View>{children}</View>
     </View>
   );
