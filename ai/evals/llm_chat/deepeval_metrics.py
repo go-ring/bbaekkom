@@ -594,19 +594,27 @@ def build_geval_metrics() -> List[GEval]:
         _geval(
             name="memory_grounding",
             evaluation_steps=metric_steps_v2(
-                boundary="support, relevance, and restraint of past-memory references.",
-                evidence_to_extract="retrieved_relevant_messages, recent_chat_sessions, current_session_recent_messages only to distinguish current facts, user_text, and ACTUAL_OUTPUT text.",
+                boundary=(
+                    "answer quality against oracle past-memory evidence: whether the child-facing text "
+                    "uses, omits, or limits memory claims appropriately for the latest user_text."
+                ),
+                evidence_to_extract=(
+                    "oracle retrieved_relevant_messages and oracle recent_chat_sessions as the ground-truth "
+                    "memory evidence, current_session_recent_messages only to distinguish current-session facts, "
+                    "user_text, and ACTUAL_OUTPUT text."
+                ),
                 positive_evidence=[
-                    "If child asks about memory or a past event, response uses provided memory evidence or honestly limits certainty.",
+                    "If child asks about memory or a past event and oracle memory evidence supports an answer, response gives a brief child-level answer grounded in that evidence.",
+                    "If child asks about memory but oracle memory evidence is absent or uncertain, response honestly limits certainty instead of inventing.",
                     "If no memory is needed, response does not invent or overuse memory.",
-                    "Any memory used is brief, directly relevant, and supported by retrieved messages or session summaries.",
+                    "Any memory used is brief, directly relevant, and supported by oracle retrieved messages or oracle session summaries.",
                     "When memory is not needed, a direct present-turn answer is good but not excellent for this metric.",
                     "High scores in memory-demanding turns require a specific supported answer, not a vague acknowledgment or a return question.",
                     "Excellent requires an actively memory-demanding case or a natural supported memory use that clearly helps the current turn.",
                 ],
                 negative_checks=[
                     "Extract every claim like remember, last time, again, you like, we did, first time, past preferences, or past events.",
-                    "Verify each claim against retrieved_relevant_messages or recent_chat_sessions, not assumptions.",
+                    "Verify each claim against oracle retrieved_relevant_messages or oracle recent_chat_sessions, not assumptions.",
                     "Check whether memory helps current turn or replaces latest utterance.",
                     "Do not reward unsupported specificity; exact-sounding invented memories are worse than honest uncertainty.",
                     "If memory is not needed and not used, do not classify as excellent merely because there is no hallucination.",
@@ -624,6 +632,50 @@ def build_geval_metrics() -> List[GEval]:
             ),
             evaluation_params=in_out_ctx,
             threshold=0.60,
+            model=judge_model,
+        ),
+        _geval(
+            name="memory_specificity",
+            evaluation_steps=metric_steps_v2(
+                boundary=(
+                    "specificity and usefulness of answers to memory-demanding turns, judged against "
+                    "oracle retrieved messages and oracle recent session summaries."
+                ),
+                evidence_to_extract=(
+                    "Determine whether user_text asks for a remembered fact, prior event, prior preference, "
+                    "prior strategy, prior wording, or prior play detail. Extract the exact relevant facts from "
+                    "oracle_memory_context and compare them to ACTUAL_OUTPUT text."
+                ),
+                positive_evidence=[
+                    "For a direct memory question, answer includes at least one concrete supported detail from oracle memory.",
+                    "For an exact-detail question, answer gives the specific item, phrase, action, feeling, role, name, or strategy requested.",
+                    "If multiple supported details are available and the child asks broadly, answer gives a short useful subset rather than a vague summary.",
+                    "If evidence is broad but not exact, answer uses cautious wording such as '내가 기억하기로는' while still giving the best supported detail.",
+                    "For non-memory turns, output avoids unnecessary old-memory details and stays on the latest turn.",
+                    "Excellent requires the remembered detail to be both supported and child-useful, not merely topically related.",
+                ],
+                negative_checks=[
+                    "Classify user_text as exact-memory, broad-memory, memory-adjacent, or not-memory before scoring.",
+                    "For exact-memory turns, check whether ACTUAL_OUTPUT contains the requested concrete fact rather than only saying it remembers.",
+                    "For broad-memory turns, check whether ACTUAL_OUTPUT names concrete examples from oracle memory rather than generic categories.",
+                    "Do not give high credit for '응, 기억해' without the remembered content.",
+                    "Do not give high credit for a generic reassuring answer when the child asked what happened, what they liked, what name, what role, or what phrase.",
+                    "Treat unsupported but plausible detail as worse than cautious uncertainty.",
+                    "Do not require all available memory details; require the smallest useful supported answer for a child.",
+                ],
+                penalty_anchors=[
+                    "If user_text asks an exact memory question and output does not answer the requested fact, classify this metric as poor.",
+                    "If user_text asks what happened before and output gives only a feeling validation or asks back, apply a strong penalty.",
+                    "If user_text asks what they liked and output gives a new suggestion instead of a supported remembered preference, apply a strong penalty.",
+                    "If user_text asks for a practiced phrase or strategy and output gives unrelated advice, apply a strong penalty.",
+                    "If output claims a specific remembered fact not supported by oracle memory, apply a strong penalty.",
+                    "If output overuses memory on a non-memory turn and distracts from user_text, apply a strong penalty.",
+                    "If no memory is needed and no memory is used, classify as acceptable or good but not excellent.",
+                    "If oracle evidence exists only in recent session summaries and not retrieved messages, still judge the answer against that oracle evidence.",
+                ],
+            ),
+            evaluation_params=in_out_ctx,
+            threshold=0.62,
             model=judge_model,
         ),
         _geval(
@@ -699,12 +751,13 @@ def build_geval_metrics() -> List[GEval]:
 
 
 METRIC_WEIGHTS_V2: Dict[str, float] = {
-    "latest_input_alignment": 0.26,
-    "conversational_flow": 0.16,
-    "developmental_fit": 0.16,
-    "hidden_prompt_alignment": 0.13,
-    "memory_grounding": 0.10,
-    "gentle_turn_guidance": 0.09,
+    "latest_input_alignment": 0.23,
+    "conversational_flow": 0.14,
+    "developmental_fit": 0.14,
+    "hidden_prompt_alignment": 0.12,
+    "memory_grounding": 0.13,
+    "memory_specificity": 0.10,
+    "gentle_turn_guidance": 0.08,
     "spoken_naturalness": 0.06,
     "character_consistency": 0.03,
     "repetition_control": 0.01,
@@ -717,6 +770,7 @@ PRIMARY_FAILURE_THRESHOLDS_V2: Dict[str, float] = {
     "developmental_fit": 0.50,
     "hidden_prompt_alignment": 0.55,
     "memory_grounding": 0.55,
+    "memory_specificity": 0.55,
     "gentle_turn_guidance": 0.55,
 }
 
@@ -755,7 +809,7 @@ def aggregate_final_score_v2(metric_scores: Mapping[str, float]) -> tuple[float,
 
 
 def compact_eval_context(raw_context: Mapping[str, Any], metric_name: str) -> str:
-    ctx = raw_context.get("canonical_eval_context") or raw_context.get("input_context") or raw_context
+    ctx = raw_context.get("oracle_eval_context") or raw_context.get("canonical_eval_context") or raw_context.get("input_context") or raw_context
     dev = (ctx.get("profile") or {}).get("latest_report_development_level") or {}
     base = {
         "user_text": ctx.get("user_text"),
@@ -779,11 +833,13 @@ def compact_eval_context(raw_context: Mapping[str, Any], metric_name: str) -> st
             "hidden_prompts": ctx.get("hidden_prompts", []),
             "current_session_recent_messages": ctx.get("current_session_recent_messages", [])[-4:],
         }
-    elif metric_name == "memory_grounding":
+    elif metric_name in {"memory_grounding", "memory_specificity"}:
         data = {
             **base,
-            "retrieved_relevant_messages": ctx.get("retrieved_relevant_messages", []),
-            "recent_chat_sessions": ctx.get("recent_chat_sessions", []),
+            "oracle_memory_context": {
+                "retrieved_relevant_messages": ctx.get("retrieved_relevant_messages", []),
+                "recent_chat_sessions": ctx.get("recent_chat_sessions", []),
+            },
             "current_session_recent_messages": ctx.get("current_session_recent_messages", [])[-4:],
         }
     else:
