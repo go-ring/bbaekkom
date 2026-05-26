@@ -325,7 +325,12 @@ public class ChatService {
             throw new BbaekkomException(ErrorCode.INVALID_INPUT_VALUE);
         }
 
-        ChatAiMessageRequest aiMessageRequest = createAiMessageRequest(userId, audio, sleepTime, smartThingsAvailable);
+        ChatAiMessageRequest aiMessageRequest = createAiMessageRequest(
+                userId,
+                audio,
+                sleepTime,
+                smartThingsAvailable,
+                sessionCheckResult.startedAt());
 
         chatAiMessageProcessor.process(sessionCheckResult.chatSessionId(), aiMessageRequest, isInterrupted)
                 .subscribe();
@@ -447,21 +452,22 @@ public class ChatService {
 
     private ChatAiMessageRequest createAiMessageRequest(Long userId, MultipartFile audio,
             String sleepTime,
-            Boolean smartThingsAvailable) {
+            Boolean smartThingsAvailable,
+            LocalDateTime sessionStartedAt) {
         try {
             return ChatAiMessageRequest.builder()
                     .fileContent(audio.getBytes())
                     .fileName(resolveFileName(audio.getOriginalFilename()))
                     .contentType(normalizeContentType(audio.getContentType()))
                     .smartThings(createSmartThingsContext(userId, smartThingsAvailable))
-                    .bedtime(createBedtimeContext(sleepTime))
+                    .bedtime(createBedtimeContext(sleepTime, sessionStartedAt))
                     .build();
         } catch (IOException e) {
             throw new BbaekkomException(ErrorCode.CHAT_AUDIO_FILE_READ_FAILED);
         }
     }
 
-    private ChatAiBedtimeContextRequest createBedtimeContext(String sleepTime) {
+    private ChatAiBedtimeContextRequest createBedtimeContext(String sleepTime, LocalDateTime sessionStartedAt) {
         if (sleepTime == null || sleepTime.isBlank()) {
             return ChatAiBedtimeContextRequest.builder()
                     .configured(false)
@@ -470,18 +476,22 @@ public class ChatService {
         }
 
         LocalTime bedtime = parseSleepTime(sleepTime);
-        LocalTime now = LocalTime.now();
-        int nowMinute = now.getHour() * 60 + now.getMinute();
-        int bedtimeMinute = bedtime.getHour() * 60 + bedtime.getMinute();
-        boolean afterBedtime = nowMinute >= bedtimeMinute;
+        LocalDateTime now = LocalDateTime.now();
+        LocalTime bedtimeWithSessionSecond = bedtime
+                .withSecond(sessionStartedAt.getSecond())
+                .withNano(0);
+        LocalDateTime bedtimeAtToday = now.toLocalDate().atTime(bedtimeWithSessionSecond);
+        boolean afterBedtime = !now.isBefore(bedtimeAtToday);
 
+        int nowMinute = now.getHour() * 60 + now.getMinute();
+        int bedtimeMinute = bedtimeWithSessionSecond.getHour() * 60 + bedtimeWithSessionSecond.getMinute();
         if (!afterBedtime && nowMinute < NOON_MINUTE_OF_DAY && bedtimeMinute >= NOON_MINUTE_OF_DAY) {
             afterBedtime = true;
         }
 
         Integer minutesUntilBedtime = null;
         if (!afterBedtime) {
-            minutesUntilBedtime = Math.toIntExact(now.until(bedtime, ChronoUnit.MINUTES));
+            minutesUntilBedtime = Math.toIntExact(now.until(bedtimeAtToday, ChronoUnit.MINUTES));
         }
 
         return ChatAiBedtimeContextRequest.builder()
@@ -579,12 +589,14 @@ public class ChatService {
     private record ChatSessionCheckResult(
             Long chatSessionId,
             Integer requestedTimerMinutes,
+            LocalDateTime startedAt,
             ClosedChatSession closedSession) {
 
         private static ChatSessionCheckResult active(ChatSession chatSession) {
             return new ChatSessionCheckResult(
                     chatSession.getId(),
                     chatSession.getRequestedTimerMinutes(),
+                    chatSession.getStartedAt(),
                     null);
         }
 
@@ -592,6 +604,7 @@ public class ChatService {
             return new ChatSessionCheckResult(
                     chatSession.getId(),
                     chatSession.getRequestedTimerMinutes(),
+                    chatSession.getStartedAt(),
                     ClosedChatSession.from(chatSession));
         }
 

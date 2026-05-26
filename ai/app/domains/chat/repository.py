@@ -2,6 +2,7 @@ import json
 import logging
 from datetime import datetime
 
+from sqlalchemy import bindparam
 from sqlalchemy import text
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -322,6 +323,7 @@ async def find_relevant_messages(
     query_embedding: list[float],
     character_id: int,
     embedding_model: str,
+    exclude_chat_message_ids: list[int] | None = None,
     limit: int = 5,
     candidate_limit: int = 50,
     min_similarity_score: float = 0.70,
@@ -335,6 +337,8 @@ async def find_relevant_messages(
     """
     if not query_embedding:
         return []
+
+    excluded_message_ids = exclude_chat_message_ids or []
 
     try:
         result = await db.execute(
@@ -355,6 +359,10 @@ async def find_relevant_messages(
                       ON m.chat_message_id = e.chat_message_id
                     WHERE e.character_id = :character_id
                       AND e.embedding_model = :embedding_model
+                      AND (
+                          :excluded_message_ids_is_empty
+                          OR m.chat_message_id NOT IN :exclude_chat_message_ids
+                      )
                     ORDER BY e.embedding_vector <=> CAST(:query_embedding AS vector)
                     LIMIT :candidate_limit
                 ),
@@ -505,11 +513,13 @@ async def find_relevant_messages(
                     pair_rank ASC,
                     pair_message_order ASC
                 """
-            ),
+            ).bindparams(bindparam("exclude_chat_message_ids", expanding=True)),
             {
                 "query_embedding": _to_pgvector_literal(query_embedding),
                 "character_id": character_id,
                 "embedding_model": embedding_model,
+                "exclude_chat_message_ids": excluded_message_ids,
+                "excluded_message_ids_is_empty": not excluded_message_ids,
                 "limit": limit,
                 "candidate_limit": max(candidate_limit, limit * 2),
                 "min_similarity_score": min_similarity_score,

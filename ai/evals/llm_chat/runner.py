@@ -532,6 +532,8 @@ def build_generation_snapshot(context) -> dict[str, Any]:
 
 
 def build_no_rag_snapshot(context) -> dict[str, Any]:
+    # Keep the non-vector history context, but remove vector-retrieved RAG inputs.
+    # The evaluator still receives the oracle memory context for fair scoring.
     no_rag_context = context.model_copy(update={"retrieved_relevant_messages": []})
     return build_generation_snapshot(no_rag_context)
 
@@ -671,7 +673,9 @@ async def generate_variant_row(
             "variant": variant_name,
             "success": True,
             "input_context": snapshot["input_context"],
+            "model_visible_context": snapshot["input_context"],
             "canonical_eval_context": canonical_eval_context,
+            "oracle_eval_context": canonical_eval_context,
             "llm_input": snapshot["llm_input"],
             "llm_output": {
                 "raw_content": raw_content,

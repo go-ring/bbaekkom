@@ -339,6 +339,7 @@ async def build_prompt_context(
         query_embedding=user_embedding,
         character_id=session.character_id,
         embedding_model=CHAT_EMBEDDING_MODEL,
+        exclude_chat_message_ids=[message.chat_message_id for message in current_messages],
         limit=RELEVANT_MESSAGE_PAIR_LIMIT,
         candidate_limit=RELEVANT_MESSAGE_CANDIDATE_LIMIT,
         min_similarity_score=RELEVANT_MESSAGE_MIN_SIMILARITY_SCORE,
